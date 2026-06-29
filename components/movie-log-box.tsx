@@ -145,7 +145,11 @@ export function MovieLogBox({
         query = query.is("season_number", null);
       }
 
-      const { data } = await query.maybeSingle();
+      const { data } = await query
+        .order("watched_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
       if (data) {
         setExistingId(data.id ?? null);

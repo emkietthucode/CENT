@@ -74,7 +74,9 @@ async function tmdbFetch<T>(
 ): Promise<T> {
   const url = new URL(`${TMDB_BASE_URL}${endpoint}`);
   url.searchParams.set("api_key", API_KEY);
-  url.searchParams.set("language", language);
+  if (language) {
+    url.searchParams.set("language", language);
+  }
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v);
   }
@@ -492,8 +494,8 @@ export async function fetchMediaImages(
   const type = mediaType === "tv" ? "tv" : "movie";
   return tmdbFetch<{ posters: any[]; backdrops: any[] }>(
     `/${type}/${id}/images`,
-    { include_image_language: "en,ja,zh,ko,vi,null" },
-    "en-US"
+    {}, // Omit language filters entirely so TMDB returns all images in all languages
+    "" // Omit main language parameter
   );
 }
 
@@ -514,4 +516,25 @@ export async function fetchTVEpisodeGroupDetails(groupId: string): Promise<any> 
     "en-US"
   );
 }
+
+export async function fetchPersonDetails(personId: string | number): Promise<any> {
+  return tmdbFetch<any>(`/person/${personId}`, {}, "en-US");
+}
+
+export async function fetchPersonCredits(personId: string | number): Promise<{ cast: any[]; crew: any[] }> {
+  const data = await tmdbFetch<{ cast: any[]; crew: any[] }>(`/person/${personId}/combined_credits`, {}, "en-US");
+  
+  const cast = (data.cast || []).map((item) => {
+    if (item.media_type === "tv") return normalizeTV(item);
+    return normalizeMovie(item);
+  });
+  
+  const crew = (data.crew || []).map((item) => {
+    const norm = item.media_type === "tv" ? normalizeTV(item) : normalizeMovie(item);
+    return { ...norm, job: item.job };
+  });
+
+  return { cast, crew };
+}
+
 

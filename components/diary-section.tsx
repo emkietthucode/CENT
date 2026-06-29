@@ -460,6 +460,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   const [decadeFilter, setDecadeFilter] = useState<string>("all");
   const [genreFilter, setGenreFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [countryFilter, setCountryFilter] = useState<string>("all");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
 
   // Infinite Scroll state
@@ -469,7 +470,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   // Reset visibleCount when filters change
   useEffect(() => {
     setVisibleCount(20);
-  }, [ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, sortOrder]);
+  }, [ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortOrder]);
 
   // Load more on intersection
   useEffect(() => {
@@ -530,32 +531,110 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
     reader.readAsText(file);
   };
 
-  // OMDb entries state (to load genres dynamically)
-  const [entriesWithOmdb, setEntriesWithOmdb] = useState<(DiaryEntry & { genres?: string[] })[]>([]);
+  // OMDb entries state (to load genres & countries dynamically)
+  const [entriesWithOmdb, setEntriesWithOmdb] = useState<(DiaryEntry & { genres?: string[]; countries?: string[] })[]>([]);
   const [loadingOmdb, setLoadingOmdb] = useState(false);
+
+  // Fetch origin_country directly from TMDB (the ONLY accurate source)
+  const fetchOriginCountry = async (tmdbId: number, mediaType: string): Promise<string[]> => {
+    // ISO 3166-1 alpha-2 → full country name
+    const ISO_MAP: Record<string, string> = {
+      AF:"Afghanistan",AL:"Albania",DZ:"Algeria",AR:"Argentina",AM:"Armenia",AU:"Australia",
+      AT:"Austria",AZ:"Azerbaijan",BD:"Bangladesh",BY:"Belarus",BE:"Belgium",BO:"Bolivia",
+      BA:"Bosnia and Herzegovina",BR:"Brazil",BG:"Bulgaria",KH:"Cambodia",CM:"Cameroon",
+      CA:"Canada",CL:"Chile",CN:"China",CO:"Colombia",HR:"Croatia",CU:"Cuba",CY:"Cyprus",
+      CZ:"Czech Republic",DK:"Denmark",DO:"Dominican Republic",EC:"Ecuador",EG:"Egypt",
+      EE:"Estonia",ET:"Ethiopia",FI:"Finland",FR:"France",GE:"Georgia",DE:"Germany",GH:"Ghana",
+      GR:"Greece",GT:"Guatemala",HK:"Hong Kong",HU:"Hungary",IS:"Iceland",IN:"India",
+      ID:"Indonesia",IR:"Iran",IQ:"Iraq",IE:"Ireland",IL:"Israel",IT:"Italy",JM:"Jamaica",
+      JP:"Japan",JO:"Jordan",KZ:"Kazakhstan",KE:"Kenya",KP:"North Korea",KR:"South Korea",
+      KW:"Kuwait",LV:"Latvia",LB:"Lebanon",LT:"Lithuania",LU:"Luxembourg",MO:"Macao",
+      MY:"Malaysia",MX:"Mexico",MA:"Morocco",NP:"Nepal",NL:"Netherlands",NZ:"New Zealand",
+      NG:"Nigeria",NO:"Norway",PK:"Pakistan",PA:"Panama",PY:"Paraguay",PE:"Peru",PH:"Philippines",
+      PL:"Poland",PT:"Portugal",QA:"Qatar",RO:"Romania",RU:"Russia",SA:"Saudi Arabia",
+      RS:"Serbia",SG:"Singapore",SK:"Slovakia",SI:"Slovenia",ZA:"South Africa",ES:"Spain",
+      LK:"Sri Lanka",SE:"Sweden",CH:"Switzerland",TW:"Taiwan",TH:"Thailand",TR:"Turkey",
+      UA:"Ukraine",AE:"United Arab Emirates",GB:"United Kingdom",US:"United States",
+      UY:"Uruguay",UZ:"Uzbekistan",VE:"Venezuela",VN:"Vietnam",PS:"Palestine",
+    };
+
+    const cacheKey = `oc_${mediaType}_${tmdbId}`;
+    try {
+      const stored = localStorage.getItem(cacheKey);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        // Invalidate if cached value contains raw ISO codes (2-letter uppercase)
+        const hasIsoCode = parsed.some((c: string) => /^[A-Z]{2}$/.test(c));
+        if (!hasIsoCode && parsed.length > 0) return parsed;
+        // Otherwise re-fetch
+        localStorage.removeItem(cacheKey);
+      }
+    } catch {}
+    try {
+      const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY || "bc0891412903fa87995b94459b3cf9e6";
+      const endpoint = mediaType === "tv" ? "tv" : "movie";
+      const res = await fetch(`https://api.themoviedb.org/3/${endpoint}/${tmdbId}?api_key=${apiKey}&language=en-US`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const originCodes: string[] = data.origin_country || [];
+      const prodCountries: any[] = data.production_countries || [];
+      const countries = originCodes.map((code: string) => {
+        // 1st priority: match from production_countries
+        const match = prodCountries.find((pc: any) => pc.iso_3166_1 === code);
+        if (match) {
+          if (match.name === "United States of America") return "United States";
+          if (match.name === "United Kingdom") return "United Kingdom";
+          return match.name;
+        }
+        // 2nd priority: static ISO map
+        return ISO_MAP[code] || code;
+      });
+      try { localStorage.setItem(cacheKey, JSON.stringify(countries)); } catch {}
+      return countries;
+    } catch {
+      return [];
+    }
+  };
 
   useEffect(() => {
     let active = true;
-    const fetchAllOmdb = async () => {
+
+    // Fast pass: populate countries from localStorage immediately (no network)
+    const fastEntries = entries.map((entry) => {
+      const cacheKey = `oc_${entry.media_type}_${entry.tmdb_id}`;
+      let countries: string[] = [];
+      try {
+        const stored = localStorage.getItem(cacheKey);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          const hasIsoCode = parsed.some((c: string) => /^[A-Z]{2}$/.test(c));
+          if (!hasIsoCode && parsed.length > 0) countries = parsed;
+        }
+      } catch {}
+      return { ...entry, genres: [] as string[], countries };
+    });
+    setEntriesWithOmdb(fastEntries);
+
+    // Full pass: fetch OMDb genres + TMDB origin_country (network)
+    const fetchAllData = async () => {
       setLoadingOmdb(true);
       const updated = await Promise.all(
         entries.map(async (entry) => {
           try {
-            const data = await getOmdbData(
-              entry.tmdb_id,
-              entry.title,
-              entry.year,
-              entry.media_type,
-              String(entry.rating * 2)
-            );
-            if (active && data && data.Genre && data.Genre !== "N/A") {
-              const genres = data.Genre.split(",").map((g: string) => g.trim());
-              return { ...entry, genres };
+            const [omdbData, countries] = await Promise.all([
+              getOmdbData(entry.tmdb_id, entry.title, entry.year, entry.media_type, String(entry.rating * 2)),
+              fetchOriginCountry(entry.tmdb_id, entry.media_type),
+            ]);
+            if (active) {
+              const genres = omdbData?.Genre && omdbData.Genre !== "N/A"
+                ? omdbData.Genre.split(",").map((g: string) => g.trim())
+                : [];
+              return { ...entry, genres, countries };
             }
           } catch (err) {
-            console.error("Failed to load OMDb data for entry:", entry.title, err);
+            console.error("Failed to load data for entry:", entry.title, err);
           }
-          return { ...entry, genres: [] };
+          return { ...entry, genres: [], countries: [] };
         })
       );
       if (active) {
@@ -563,7 +642,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
         setLoadingOmdb(false);
       }
     };
-    fetchAllOmdb();
+    fetchAllData();
     return () => {
       active = false;
     };
@@ -600,6 +679,16 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
     return Array.from(genresSet).sort();
   }, [entriesWithOmdb]);
 
+  const allCountries = useMemo(() => {
+    const countriesSet = new Set<string>();
+    entriesWithOmdb.forEach((entry) => {
+      if (entry.countries) {
+        entry.countries.forEach((c) => countriesSet.add(c));
+      }
+    });
+    return Array.from(countriesSet).sort();
+  }, [entriesWithOmdb]);
+
   // Handle Filtering & Sorting
   const filteredEntries = useMemo(() => {
     let result = [...entriesWithOmdb];
@@ -631,6 +720,10 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
       result = result.filter((e) => e.media_type === typeFilter);
     }
 
+    if (countryFilter !== "all") {
+      result = result.filter((e) => e.countries && e.countries.includes(countryFilter));
+    }
+
     // Sort by watched date
     result.sort((a, b) => {
       const dateA = new Date(normalizeWatchedOn(a.watched_on)).getTime();
@@ -639,7 +732,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
     });
 
     return result;
-  }, [entriesWithOmdb, ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, sortOrder]);
+  }, [entriesWithOmdb, ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortOrder]);
 
   const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -652,46 +745,41 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   return (
     <div className="space-y-6">
       {/* ── Filters Bar ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/80 pb-4">
+      <div 
+        className="flex flex-nowrap items-center justify-between gap-4 border-b border-border/50 pb-5 overflow-x-auto select-none"
+        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+      >
         {/* Left: Export / Import buttons */}
-        <div className="flex items-center gap-2">
-          {/* Export */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => exportToCSV(entries)}
-            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all select-none cursor-pointer"
+            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer"
             title="Export diary as CSV file"
           >
             <Download className="h-3 w-3 text-[#00e054]" />
             Export
           </button>
-          
-          {/* Import */}
-          <label className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all select-none cursor-pointer">
+          <label className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer">
             <Upload className="h-3 w-3 text-[#40bcf4]" />
             Import
-            <input
-              type="file"
-              accept=".csv"
-              onChange={handleImportCSV}
-              className="hidden"
-            />
+            <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
           </label>
         </div>
 
-        {/* Right: filter buttons */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        {/* Right: filter dropdowns + sort */}
+        <div className="flex items-center gap-2 shrink-0">
           {/* Type */}
           <div className="relative">
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 pr-8 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#00e054]/40 transition-all select-none"
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
             >
               <option value="all">TYPE</option>
               <option value="movie">MOVIE</option>
               <option value="tv">TV SERIES</option>
             </select>
-            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
 
           {/* Rating */}
@@ -699,14 +787,14 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={ratingFilter}
               onChange={(e) => setRatingFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 pr-8 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#00e054]/40 transition-all select-none"
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
             >
               <option value="all">RATING</option>
               {[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((val) => (
                 <option key={val} value={val}>{val} ★</option>
               ))}
             </select>
-            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
 
           {/* Diary Year */}
@@ -714,14 +802,14 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={diaryYearFilter}
               onChange={(e) => setDiaryYearFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 pr-8 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#00e054]/40 transition-all select-none"
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
             >
-              <option value="all">DIARY YEAR</option>
+              <option value="all">YEAR</option>
               {diaryYears.map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
             </select>
-            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
 
           {/* Decade */}
@@ -729,14 +817,14 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={decadeFilter}
               onChange={(e) => setDecadeFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 pr-8 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#00e054]/40 transition-all select-none"
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
             >
               <option value="all">DECADE</option>
               {movieDecades.map((dec) => (
                 <option key={dec} value={dec}>{dec}s</option>
               ))}
             </select>
-            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
 
           {/* Genre */}
@@ -744,22 +832,37 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={genreFilter}
               onChange={(e) => setGenreFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 pr-8 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#00e054]/40 transition-all select-none"
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
             >
               <option value="all">GENRE</option>
               {allGenres.map((g) => (
                 <option key={g} value={g}>{g}</option>
               ))}
             </select>
-            <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+          </div>
+
+          {/* Country */}
+          <div className="relative">
+            <select
+              value={countryFilter}
+              onChange={(e) => setCountryFilter(e.target.value)}
+              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+            >
+              <option value="all">COUNTRY</option>
+              {allCountries.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
           </div>
 
           {/* Sort Toggler */}
           <button
             onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
-            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border rounded-md px-3 py-1.5 text-[10px] sm:text-[11px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all select-none cursor-pointer"
+            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer shrink-0 whitespace-nowrap"
           >
-            Sort by WATCHED DATE {sortOrder === "desc" ? "▼" : "▲"}
+            WATCHED DATE {sortOrder === "desc" ? "▼" : "▲"}
           </button>
         </div>
       </div>

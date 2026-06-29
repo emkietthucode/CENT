@@ -79,8 +79,8 @@ export default async function TVDetailPage({ params }: PageProps) {
   ).slice(0, 4) ?? [];
 
   const allDirectors = [
-    ...createdBy.map((c: any) => ({ id: `cb-${c.id}`, name: c.name })),
-    ...directors.map((c: any) => ({ id: c.id, name: c.name })),
+    ...createdBy.map((c: any) => ({ id: c.id, name: c.name, keyId: `cb-${c.id}` })),
+    ...directors.map((c: any) => ({ id: c.id, name: c.name, keyId: `dir-${c.id}` })),
   ].filter((d, idx, arr) => arr.findIndex(x => x.name === d.name) === idx);
 
   // Details
@@ -111,11 +111,11 @@ export default async function TVDetailPage({ params }: PageProps) {
     try {
       customGroupDetails = await fetchTVEpisodeGroupDetails(selectedGroupId);
       if (customGroupDetails && customGroupDetails.groups) {
-        rawSeasons = customGroupDetails.groups.map((g: any) => ({
+        rawSeasons = customGroupDetails.groups.map((g: any, index: number) => ({
           id: g.id ? parseInt(String(g.id).replace(/\D/g, '')) || Math.floor(Math.random() * 100000) : Math.floor(Math.random() * 100000),
           name: g.name,
           overview: g.overview || "",
-          season_number: g.order || 1,
+          season_number: index + 1,
           air_date: g.episodes?.[0]?.air_date || null,
           poster_path: g.poster_path || null,
           episode_count: g.episodes?.length || 0,
@@ -308,15 +308,17 @@ export default async function TVDetailPage({ params }: PageProps) {
             <div className="space-y-2">
               {topCast.map((actor: any) => (
                 <div key={actor.id} className="flex items-center gap-3">
-                  <div className="relative h-9 w-9 flex-shrink-0 overflow-hidden rounded-full bg-secondary">
+                  <Link href={`/person/${actor.id}`} className="relative h-9 w-9 flex-shrink-0 overflow-hidden rounded-full bg-secondary hover:opacity-80 transition-opacity">
                     {actor.profile_path ? (
                       <Image src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`} alt={actor.name} fill className="object-cover" sizes="36px" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-sm font-bold text-muted-foreground">{actor.name.charAt(0)}</div>
                     )}
-                  </div>
+                  </Link>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{actor.name}</p>
+                    <Link href={`/person/${actor.id}`} className="text-xs font-semibold text-white hover:text-[#00e054] transition-colors truncate block">
+                      {actor.name}
+                    </Link>
                     <p className="text-[10px] text-muted-foreground truncate">{actor.character}</p>
                   </div>
                 </div>
@@ -333,7 +335,13 @@ export default async function TVDetailPage({ params }: PageProps) {
                   <span className="text-[10px] text-muted-foreground uppercase tracking-widest">Director</span>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {allDirectors.map((c: any) => (
-                      <span key={c.id} className="text-xs font-semibold text-white bg-[#1c2228] px-2 py-1 rounded">{c.name}</span>
+                      <Link
+                        key={c.keyId}
+                        href={`/person/${c.id}`}
+                        className="text-xs font-semibold text-white bg-[#1c2228] px-2 py-1 rounded hover:bg-[#2c3440] hover:text-[#00e054] transition-colors"
+                      >
+                        {c.name}
+                      </Link>
                     ))}
                   </div>
                 </div>

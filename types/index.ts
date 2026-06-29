@@ -129,3 +129,21 @@ export interface DiaryEntry {
 }
 
 export type NewDiaryEntry = Omit<DiaryEntry, 'id' | 'created_at'>;
+
+export interface TMDBPerson {
+  id: number;
+  name: string;
+  profile_path: string | null;
+  biography?: string;
+  birthday?: string | null;
+  deathday?: string | null;
+  place_of_birth?: string | null;
+  known_for_department?: string;
+  popularity?: number;
+}
+
+export interface TMDBPersonMovieCredit extends TMDBMovie {
+  character?: string;
+  job?: string;
+}
+

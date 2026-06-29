@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchMediaImages } from "@/lib/tmdb";
+import { fetchMediaImages, fetchMovieDetails } from "@/lib/tmdb";
 
 export async function GET(
   request: NextRequest,
@@ -12,8 +12,15 @@ export async function GET(
   }
 
   try {
-    const images = await fetchMediaImages(id, type);
-    return NextResponse.json(images);
+    const [details, images] = await Promise.all([
+      fetchMovieDetails(id, type),
+      fetchMediaImages(id, type)
+    ]);
+    return NextResponse.json({
+      original_language: details.original_language,
+      posters: images.posters || [],
+      backdrops: images.backdrops || []
+    });
   } catch (err: any) {
     console.error(`Failed to fetch images for ${type} ${id}:`, err);
     return NextResponse.json({ error: "Failed to fetch images" }, { status: 500 });

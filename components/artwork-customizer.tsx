@@ -58,16 +58,33 @@ export function ArtworkCustomizer({
         if (!res.ok) throw new Error("Failed to fetch images");
         const data = await res.json();
         
-        // Sort images by popularity/votes
-        const sortedPosters = (data.posters || []).sort(
-          (a: any, b: any) => (b.vote_average * b.vote_count) - (a.vote_average * a.vote_count)
-        );
+        const origLang = data.original_language || "";
+        
+        // Sort posters: matching original language first, then English/textless, then others.
+        // Within each tier, sort by popularity score (vote_average * vote_count).
+        const sortedPosters = (data.posters || []).sort((a: any, b: any) => {
+          const aIsOrig = a.iso_639_1 === origLang;
+          const bIsOrig = b.iso_639_1 === origLang;
+          if (aIsOrig && !bIsOrig) return -1;
+          if (!aIsOrig && bIsOrig) return 1;
+
+          const aIsEnOrNull = a.iso_639_1 === "en" || a.iso_639_1 === null;
+          const bIsEnOrNull = b.iso_639_1 === "en" || b.iso_639_1 === null;
+          if (aIsEnOrNull && !bIsEnOrNull) return -1;
+          if (!aIsEnOrNull && bIsEnOrNull) return 1;
+
+          const scoreA = (a.vote_average || 0) * (a.vote_count || 0);
+          const scoreB = (b.vote_average || 0) * (b.vote_count || 0);
+          return scoreB - scoreA;
+        });
+
         const sortedBackdrops = (data.backdrops || []).sort(
           (a: any, b: any) => (b.vote_average * b.vote_count) - (a.vote_average * a.vote_count)
         );
 
-        setPosters(sortedPosters);
-        setBackdrops(sortedBackdrops);
+        // Limit to max 19 posters and max 20 backdrops
+        setPosters(sortedPosters.slice(0, 19));
+        setBackdrops(sortedBackdrops.slice(0, 20));
       } catch (err) {
         console.error("Error fetching TMDB images:", err);
         toast.error("Failed to load images from TMDB");

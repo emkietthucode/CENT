@@ -40,8 +40,9 @@ export async function getOmdbData(
   const now = new Date();
   const localKey = `omdb_cache_${tmdbId}`;
 
-  const getLocal = () => {
-    try {
+  // 1. Check LocalStorage First (Client-only)
+  try {
+    if (typeof window !== "undefined") {
       const localStr = localStorage.getItem(localKey);
       if (localStr) {
         const parsed = JSON.parse(localStr);
@@ -56,23 +57,24 @@ export async function getOmdbData(
           }
         }
       }
-    } catch {}
-    return null;
-  };
+    }
+  } catch {}
 
   const saveLocal = (response: any) => {
     try {
-      localStorage.setItem(
-        localKey,
-        JSON.stringify({
-          response,
-          updated_at: now.toISOString(),
-        })
-      );
+      if (typeof window !== "undefined") {
+        localStorage.setItem(
+          localKey,
+          JSON.stringify({
+            response,
+            updated_at: now.toISOString(),
+          })
+        );
+      }
     } catch {}
   };
 
-  // 1. Try our Next.js API Route
+  // 2. Fetch from API Route if cache missed or expired
   try {
     const yearParam = year ? `&year=${year}` : "";
     const res = await fetch(
@@ -85,9 +87,8 @@ export async function getOmdbData(
       return omdbResponse;
     }
   } catch (err) {
-    console.warn("API route failed, falling back to localStorage:", err);
+    console.warn("API route failed:", err);
   }
 
-  // 2. LocalStorage Fallback (Client-only)
-  return getLocal();
+  return null;
 }

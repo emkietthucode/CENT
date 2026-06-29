@@ -210,23 +210,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
       />
 
       <main className="mx-auto max-w-[1200px] px-4 py-8">
-        {/* Browse filters bar */}
-        <div className="mb-8 flex flex-wrap items-center gap-4 border-b border-border pb-4">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Browse by
-          </span>
-          {["Year", "Rating", "Popular", "Genre"].map((filter) => (
-            <button
-              key={filter}
-              className="flex items-center gap-1 text-xs font-medium uppercase tracking-wider text-foreground hover:text-white transition-colors"
-            >
-              {filter}
-              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-          ))}
-        </div>
+
 
         {/* Content: search results OR home content */}
         {searchQuery.trim() ? (

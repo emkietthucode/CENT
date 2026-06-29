@@ -175,11 +175,11 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                 try {
                   const groupDetails = await fetchTVEpisodeGroupDetails(customization.season_group_id);
                   if (groupDetails && groupDetails.groups) {
-                    finalSeasons = groupDetails.groups.map((g: any) => ({
+                    finalSeasons = groupDetails.groups.map((g: any, index: number) => ({
                       id: g.id ? parseInt(String(g.id).replace(/\D/g, '')) || Math.floor(Math.random() * 100000) : Math.floor(Math.random() * 100000),
                       name: g.name,
                       overview: g.overview || "",
-                      season_number: g.order || 1,
+                      season_number: index + 1,
                       air_date: g.episodes?.[0]?.air_date || null,
                       poster_path: g.poster_path || null,
                       episode_count: g.episodes?.length || 0,
@@ -248,11 +248,11 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                 try {
                   const groupDetails = await fetchTVEpisodeGroupDetails(customization.season_group_id);
                   if (groupDetails && groupDetails.groups) {
-                    finalSeasons = groupDetails.groups.map((g: any) => ({
+                    finalSeasons = groupDetails.groups.map((g: any, index: number) => ({
                       id: g.id ? parseInt(String(g.id).replace(/\D/g, '')) || Math.floor(Math.random() * 100000) : Math.floor(Math.random() * 100000),
                       name: g.name,
                       overview: g.overview || "",
-                      season_number: g.order || 1,
+                      season_number: index + 1,
                       air_date: g.episodes?.[0]?.air_date || null,
                       poster_path: g.poster_path || null,
                       episode_count: g.episodes?.length || 0,
@@ -380,11 +380,11 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
           try {
             const groupDetails = await fetchTVEpisodeGroupDetails(customization.season_group_id);
             if (groupDetails && groupDetails.groups) {
-              finalSeasons = groupDetails.groups.map((g: any) => ({
+              finalSeasons = groupDetails.groups.map((g: any, index: number) => ({
                 id: g.id ? parseInt(String(g.id).replace(/\D/g, '')) || Math.floor(Math.random() * 100000) : Math.floor(Math.random() * 100000),
                 name: g.name,
                 overview: g.overview || "",
-                season_number: g.order || 1,
+                season_number: index + 1,
                 air_date: g.episodes?.[0]?.air_date || null,
                 poster_path: g.poster_path || null,
                 episode_count: g.episodes?.length || 0,
@@ -491,9 +491,8 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
         const { data: existingEntries, error: checkError } = await query.limit(1);
 
         if (!checkError && existingEntries && existingEntries.length > 0) {
-          // Phim đã được log: Cập nhật thông tin và bật watched_before = true
-          const existing = existingEntries[0];
-          saved = await updateDiaryEntry(existing.id, {
+          // Phim đã được log: Thêm dòng mới với watched_before = true (không ghi đè dòng cũ)
+          saved = await addDiaryEntry({
             ...entryData,
             watched_before: true
           });

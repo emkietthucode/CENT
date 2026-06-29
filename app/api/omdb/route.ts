@@ -3,6 +3,7 @@ import { exec } from "child_process";
 import path from "path";
 import fs from "fs";
 import { supabase } from "@/lib/supabase";
+import { fetchMovieDetails } from "@/lib/tmdb";
 
 const OMDB_API_KEY = process.env.OMDB_API_KEY || "7d5469f2";
 const LOCAL_CACHE_PATH = path.join(process.cwd(), "omdb_local_cache.json");
@@ -190,6 +191,22 @@ export async function GET(request: NextRequest) {
           Ratings: [{ Source: "Internet Movie Database", Value: `${tmdbRating}/10` }]
         };
       }
+    }
+
+    // 5. Override Country bằng Origin Country chính xác từ TMDB
+    try {
+      const tmdbDetails = await fetchMovieDetails(tmdbId, mediaType as "movie" | "tv");
+      const tmdbCountries = tmdbDetails.production_countries?.map((c: any) => {
+        if (c.name === "United States of America") return "United States";
+        if (c.name === "United Kingdom") return "United Kingdom";
+        return c.name;
+      }) || [];
+      if (tmdbCountries.length > 0 && omdbResponse) {
+        omdbResponse.Country = tmdbCountries.join(", ");
+        console.log(`[TMDB Country Override] Set Country for "${title}" to: ${omdbResponse.Country}`);
+      }
+    } catch (tmdbErr) {
+      console.warn(`Failed to fetch TMDB countries for override:`, tmdbErr);
     }
 
     // 5. Ghi cache cục bộ (local file)

@@ -25,7 +25,7 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
   useEffect(() => {
     let active = true;
     const loadOmdb = async () => {
-      const data = await getOmdbData(item.tmdb_id, item.title, item.year ?? null, item.media_type, "");
+      const data = await getOmdbData(item.tmdb_id, item.title, item.year ?? null, item.media_type as "movie" | "tv", "");
       if (active && data) {
         setOmdbRatings(parseOMDBRatings(data));
       }

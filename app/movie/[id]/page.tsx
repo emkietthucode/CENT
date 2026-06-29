@@ -261,15 +261,17 @@ export default async function MovieDetailPage({ params }: PageProps) {
             <div className="space-y-2">
               {topCast.map((actor: any) => (
                 <div key={actor.id} className="flex items-center gap-3">
-                  <div className="relative h-9 w-9 flex-shrink-0 overflow-hidden rounded-full bg-secondary">
+                  <Link href={`/person/${actor.id}`} className="relative h-9 w-9 flex-shrink-0 overflow-hidden rounded-full bg-secondary hover:opacity-80 transition-opacity">
                     {actor.profile_path ? (
                       <Image src={`https://image.tmdb.org/t/p/w185${actor.profile_path}`} alt={actor.name} fill className="object-cover" sizes="36px" />
                     ) : (
                       <div className="flex h-full items-center justify-center text-sm font-bold text-muted-foreground">{actor.name.charAt(0)}</div>
                     )}
-                  </div>
+                  </Link>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{actor.name}</p>
+                    <Link href={`/person/${actor.id}`} className="text-xs font-semibold text-white hover:text-[#00e054] transition-colors truncate block">
+                      {actor.name}
+                    </Link>
                     <p className="text-[10px] text-muted-foreground truncate">{actor.character}</p>
                   </div>
                 </div>
@@ -286,7 +288,13 @@ export default async function MovieDetailPage({ params }: PageProps) {
                   <span className="text-[10px] text-muted-foreground uppercase tracking-widest">Director</span>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {directors.map((c: any) => (
-                      <span key={c.id} className="text-xs font-semibold text-white bg-[#1c2228] px-2 py-1 rounded">{c.name}</span>
+                      <Link
+                        key={c.id}
+                        href={`/person/${c.id}`}
+                        className="text-xs font-semibold text-white bg-[#1c2228] px-2 py-1 rounded hover:bg-[#2c3440] hover:text-[#00e054] transition-colors"
+                      >
+                        {c.name}
+                      </Link>
                     ))}
                   </div>
                 </div>
