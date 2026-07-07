@@ -250,13 +250,13 @@ export function TVSeriesClient({
                 </h2>
                 
                 {/* Capsules Toggles: Today / This Week */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setTimeWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "day"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Today
@@ -265,8 +265,8 @@ export function TVSeriesClient({
                     onClick={() => setTimeWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "week"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     This Week
@@ -328,13 +328,13 @@ export function TVSeriesClient({
                 </h2>
 
                 {/* Capsules Toggles: Today / This Week */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setNowPlayingWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       nowPlayingWindow === "day"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Today
@@ -343,8 +343,8 @@ export function TVSeriesClient({
                     onClick={() => setNowPlayingWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       nowPlayingWindow === "week"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     This Week
@@ -405,13 +405,13 @@ export function TVSeriesClient({
                   </h2>
 
                   {/* Capsules Toggles: All Time / 2026 */}
-                  <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                  <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                     <button
                       onClick={() => setTopRatedYear("all")}
                       className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === "all"
-                          ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                          : "text-[#9ab] hover:text-white"
+                          ? "bg-primary/15 text-primary font-extrabold shadow"
+                          : "text-muted-foreground hover:text-white"
                       }`}
                     >
                       All Time
@@ -420,8 +420,8 @@ export function TVSeriesClient({
                       onClick={() => setTopRatedYear(2026)}
                       className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === 2026
-                          ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                          : "text-[#9ab] hover:text-white"
+                          ? "bg-primary/15 text-primary font-extrabold shadow"
+                          : "text-muted-foreground hover:text-white"
                       }`}
                     >
                       2026
@@ -484,13 +484,13 @@ export function TVSeriesClient({
                 </h2>
 
                 {/* Capsules Toggles: China / Korea / Japan */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setLatestCountry("china")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "china"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     China
@@ -499,8 +499,8 @@ export function TVSeriesClient({
                     onClick={() => setLatestCountry("korea")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "korea"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Korea
@@ -509,8 +509,8 @@ export function TVSeriesClient({
                     onClick={() => setLatestCountry("japan")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "japan"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Japan

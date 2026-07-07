@@ -12,51 +12,51 @@ interface HeaderProps {
 
 export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border bg-[#14181c]/95 backdrop-blur supports-[backdrop-filter]:bg-[#14181c]/80">
-      <div className="mx-auto flex h-15 max-w-[1200px] items-center justify-between px-4">
+    <header className="sticky top-0 z-50 w-full border-b border-border/70 bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
+      <div className="cinematic-container flex h-16 items-center justify-between">
         {/* Logo */}
-        <Link href="/" className="flex items-center group">
+        <Link href="/" className="group flex items-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/logo.svg"
             alt="CEnt"
-            className="h-30 w-auto group-hover:opacity-90 transition-opacity"
+            className="h-full w-full max-w-none transition-transform duration-300 group-hover:scale-[1.02] md:h-[60px]"
           />
         </Link>
 
         {/* Center Navigation */}
         <div className="hidden items-center gap-1 md:flex">
           {/* Static Account Indicator */}
-          <div className="flex items-center gap-2 rounded px-2 py-1.5 text-sm text-[#9ab] select-none">
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#456]">
-              <User className="h-3.5 w-3.5 text-[#9ab]" />
+          <div className="flex items-center gap-2 rounded-full border border-border/70 bg-card/70 px-3 py-1.5 text-sm text-muted-foreground select-none shadow-inner backdrop-blur-sm">
+            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/15">
+              <User className="h-3.5 w-3.5 text-primary" />
             </div>
-            <span className="font-medium text-white">FILMFAN_01</span>
+            <span className="font-semibold text-white">FILMFAN_01</span>
           </div>
 
           {/* Navigation Links */}
           <nav className="flex items-center gap-4 pl-4">
             <Link
               href="/"
-              className="text-sm font-semibold uppercase tracking-wider text-[#9ab] hover:text-[#40bcf4] transition-colors"
+              className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"
             >
               Films
             </Link>
             <Link
               href="/tv-series"
-              className="text-sm font-semibold uppercase tracking-wider text-[#9ab] hover:text-[#40bcf4] transition-colors"
+              className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"
             >
               TV Series
             </Link>
             <Link
               href="/watchlist"
-              className="text-sm font-semibold uppercase tracking-wider text-[#9ab] hover:text-[#40bcf4] transition-colors"
+              className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"
             >
               Watchlist
             </Link>
             <Link
               href="/diary"
-              className="text-sm font-semibold uppercase tracking-wider text-[#9ab] hover:text-[#40bcf4] transition-colors"
+              className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"
             >
               Diary
             </Link>
@@ -73,7 +73,7 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
               placeholder="Search films..."
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="h-8 w-[200px] rounded-sm border-none bg-[#2c3440] pl-8 pr-3 text-sm text-white placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-[#40bcf4] focus-visible:ring-offset-0"
+              className="h-8 w-[220px] rounded-full border border-border/70 bg-card/80 pl-8 pr-3 text-sm text-white placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-offset-0"
             />
           </div>
 
@@ -85,7 +85,7 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
           {/* Log Button */}
           <button
             onClick={onLogClick}
-            className="flex items-center gap-1.5 rounded bg-[#00c030] px-3 py-1.5 text-sm font-semibold text-white hover:bg-[#00e054] active:scale-95 transition-all"
+            className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground transition-all hover:brightness-105 active:scale-95"
           >
             <Plus className="h-4 w-4" />
             LOG

@@ -202,14 +202,14 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
   const topTopRated = topRatedMovies.slice(0, 10);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="cinematic-shell min-h-screen bg-background">
       <Header
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onLogClick={() => setLogModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1200px] px-4 py-8">
+      <main className="cinematic-container py-8 sm:py-10">
 
 
         {/* Content: search results OR home content */}
@@ -241,18 +241,18 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
             {/* ── 1. SECTION TRENDING: Carousel Trượt ngang ── */}
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-5">
-                <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
+                <h2 className="section-title">
                   Trending
                 </h2>
                 
                 {/* Capsules Toggles: Today / This Week */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setTimeWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "day"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Today
@@ -261,8 +261,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     onClick={() => setTimeWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "week"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     This Week
@@ -277,7 +277,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 {/* Left navigation button */}
                 <button
                   onClick={() => handleScroll(carouselTrendingRef, "left")}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 hover:bg-black/90 border border-border/20 text-white shadow-xl opacity-0 group-hover/carousel-trending:opacity-100 transition-all duration-200 focus:outline-none z-20 cursor-pointer"
+                  className="absolute left-2 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/20 bg-black/65 text-white shadow-xl opacity-0 transition-all duration-200 hover:bg-black/90 focus:outline-none group-hover/carousel-trending:opacity-100 cursor-pointer"
                   title="Previous"
                 >
                   <ChevronLeft className="h-5 w-5" />
@@ -286,14 +286,14 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 {/* Right navigation button */}
                 <button
                   onClick={() => handleScroll(carouselTrendingRef, "right")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 hover:bg-black/90 border border-border/20 text-white shadow-xl opacity-0 group-hover/carousel-trending:opacity-100 transition-all duration-200 focus:outline-none z-20 cursor-pointer"
+                  className="absolute right-2 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/20 bg-black/65 text-white shadow-xl opacity-0 transition-all duration-200 hover:bg-black/90 focus:outline-none group-hover/carousel-trending:opacity-100 cursor-pointer"
                   title="Next"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
 
                 {/* Right edge glowing/fade overlay */}
-                <div className="absolute right-0 top-0 bottom-0 w-24 bg-gradient-to-l from-background to-transparent pointer-events-none z-10" />
+                <div className="absolute right-0 top-0 bottom-0 z-10 w-24 pointer-events-none bg-gradient-to-l from-background to-transparent" />
 
                 {/* List trượt ngang */}
                 <div
@@ -331,13 +331,13 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 </h2>
 
                 {/* Capsules Toggles: Today / This Week */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setNowPlayingWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       nowPlayingWindow === "day"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Today
@@ -346,8 +346,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     onClick={() => setNowPlayingWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       nowPlayingWindow === "week"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     This Week
@@ -408,13 +408,13 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                   </h2>
 
                   {/* Capsules Toggles: All Time / 2026 */}
-                  <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                  <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                     <button
                       onClick={() => setTopRatedYear("all")}
                       className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === "all"
-                          ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                          : "text-[#9ab] hover:text-white"
+                          ? "bg-primary/15 text-primary font-extrabold shadow"
+                          : "text-muted-foreground hover:text-white"
                       }`}
                     >
                       All Time
@@ -423,8 +423,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                       onClick={() => setTopRatedYear(2026)}
                       className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === 2026
-                          ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                          : "text-[#9ab] hover:text-white"
+                          ? "bg-primary/15 text-primary font-extrabold shadow"
+                          : "text-muted-foreground hover:text-white"
                       }`}
                     >
                       2026
@@ -436,7 +436,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
 
                 <Link
                   href="/top-250-imdb"
-                  className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-[#00e054] transition-colors border border-border/60 hover:border-[#00e054]/40 px-3 py-1 rounded-full bg-[#1c2228]/50"
+                  className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-colors border border-border/60 hover:border-primary/40 hover:text-primary px-3 py-1 rounded-full bg-card/50"
                 >
                   More →
                 </Link>
@@ -494,13 +494,13 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 </h2>
 
                 {/* Capsules Toggles: Vietnam / USA / Korea / Japan */}
-                <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-[#14181c]/80 backdrop-blur-sm shadow-inner">
+                <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
                     onClick={() => setLatestCountry("vietnam")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "vietnam"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Vietnam
@@ -509,8 +509,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     onClick={() => setLatestCountry("usa")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "usa"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     USA
@@ -519,8 +519,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     onClick={() => setLatestCountry("korea")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "korea"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Korea
@@ -529,8 +529,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     onClick={() => setLatestCountry("japan")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "japan"
-                        ? "bg-[#0d253f] text-[#01b4e4] font-extrabold shadow"
-                        : "text-[#9ab] hover:text-white"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
                     }`}
                   >
                     Japan

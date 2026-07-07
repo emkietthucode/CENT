@@ -20,13 +20,13 @@ export function MovieGrid({ movies, title, loading = false }: MovieGridProps) {
       <section className="w-full">
         {title && (
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h2>
+            <h2 className="section-title">{title}</h2>
           </div>
         )}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="animate-pulse">
-              <div className="aspect-[2/3] rounded-sm bg-secondary" />
+              <div className="aspect-[2/3] rounded-xl bg-secondary/80" />
               <div className="mt-1.5 space-y-1">
                 <div className="h-2.5 w-3/4 rounded bg-secondary" />
                 <div className="h-2 w-1/2 rounded bg-secondary" />
@@ -42,13 +42,13 @@ export function MovieGrid({ movies, title, loading = false }: MovieGridProps) {
     <section className="w-full">
       {title && (
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h2>
+          <h2 className="section-title">{title}</h2>
           <span className="text-xs uppercase tracking-wider text-muted-foreground hover:text-white cursor-pointer transition-colors">
             More
           </span>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
         {movies.map((movie) => (
           <MovieCard key={`${movie.media_type ?? "movie"}-${movie.id}`} movie={movie} />
         ))}
@@ -87,7 +87,7 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
 
   return (
     <Link href={href} className="group/movie-card">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-sm border border-transparent bg-card transition-all duration-200 group-hover/movie-card:border-[#00e054] group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-[#00e054]/10">
+      <div className="poster-frame aspect-[2/3] border border-transparent transition-all duration-300 group-hover/movie-card:border-primary/60 group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-primary/10">
         <Image
           src={posterUrl}
           alt={movie.title}
@@ -98,12 +98,12 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
 
         {/* Badges góc trên trái */}
         {isTV ? (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-[#40bcf4]/80 px-1 py-0.5 backdrop-blur-sm select-none">
+          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-indigo-400/80 px-1 py-0.5 backdrop-blur-sm select-none">
             <Tv className="h-2.5 w-2.5 text-white" />
             <span className="text-[10px] font-medium text-white">TV</span>
           </div>
         ) : (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-[#00e054]/80 px-1 py-0.5 backdrop-blur-sm select-none">
+          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-primary/80 px-1 py-0.5 backdrop-blur-sm select-none">
             <Film className="h-2.5 w-2.5 text-white" />
             <span className="text-[10px] font-medium text-white">Movie</span>
           </div>
@@ -115,7 +115,7 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
             <h3 className="text-sm font-medium text-white leading-tight line-clamp-2">{movie.title}</h3>
             {/* Tên gốc nếu khác tên tiếng Anh */}
             {movie.original_title && movie.original_title !== movie.title && (
-              <p className="text-xs text-[#9ab] line-clamp-1">{movie.original_title}</p>
+              <p className="text-xs text-muted-foreground line-clamp-1">{movie.original_title}</p>
             )}
             {year && <p className="text-xs text-muted-foreground">{year}</p>}
           </div>
@@ -126,14 +126,14 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground select-none">
         {/* TMDB Rating */}
         <span className="flex items-center gap-0.5 text-white font-medium" title="TMDB Rating">
-          <Star className="h-3.5 w-3.5 fill-[#ff8000] text-[#ff8000]" />
+          <Star className="h-3.5 w-3.5 fill-accent text-accent" />
           {tmdbRating}
         </span>
 
         {/* IMDb Rating */}
         {omdbRatings?.imdb && (
           <span className="flex items-center gap-0.5 text-white font-medium" title="IMDb Rating">
-            <span className="bg-[#f5c518] text-black font-extrabold px-0.5 py-px rounded-[2px] text-[8px] leading-none tracking-tighter">IMDb</span>
+            <span className="bg-[#f4c95d] text-black font-extrabold px-0.5 py-px rounded-[2px] text-[8px] leading-none tracking-tighter">IMDb</span>
             {omdbRatings.imdb}
           </span>
         )}
@@ -156,9 +156,9 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
         {omdbRatings?.metacritic && (
           (() => {
             const score = parseInt(omdbRatings.metacritic);
-            let bgClass = "bg-[#ff3333]"; // Đỏ
-            if (score >= 61) bgClass = "bg-[#66cc33]"; // Xanh lá
-            else if (score >= 40) bgClass = "bg-[#ffcc33]"; // Vàng
+            let bgClass = "bg-red-500";
+            if (score >= 61) bgClass = "bg-emerald-500";
+            else if (score >= 40) bgClass = "bg-amber-400";
             return (
               <span className="flex items-center gap-0.5 text-white font-medium" title="Metascore">
                 <span className={`${bgClass} text-black font-extrabold px-0.5 py-px rounded-[2px] text-[8px] leading-none`}>M</span>

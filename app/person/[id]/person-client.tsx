@@ -225,7 +225,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
             <h1 className="text-4xl md:text-5xl font-black text-white tracking-tight text-center md:text-left">
               {person.name}
             </h1>
-            <p className="mt-2 text-sm font-semibold uppercase tracking-wider text-[#00e054] text-center md:text-left">
+            <p className="mt-2 text-sm font-semibold uppercase tracking-wider text-primary text-center md:text-left">
               {person.known_for_department}
             </p>
 
@@ -264,7 +264,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 {person.biography.length > 280 && (
                   <button
                     onClick={() => setBioExpanded(!bioExpanded)}
-                    className="mt-2 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#00e054] hover:text-[#00c030] transition-colors"
+                    className="mt-2 flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-primary transition-colors hover:text-accent"
                   >
                     {bioExpanded ? (
                       <>
@@ -291,7 +291,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 onClick={() => setActiveTab("acting")}
                 className={`px-6 py-3.5 text-xs font-bold uppercase tracking-widest border-b-2 transition-all ${
                   activeTab === "acting"
-                    ? "border-[#00e054] text-white"
+                    ? "border-primary text-white"
                     : "border-transparent text-muted-foreground hover:text-white"
                 }`}
               >
@@ -303,7 +303,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 onClick={() => setActiveTab("variety")}
                 className={`px-6 py-3.5 text-xs font-bold uppercase tracking-widest border-b-2 transition-all ${
                   activeTab === "variety"
-                    ? "border-[#00e054] text-white"
+                    ? "border-primary text-white"
                     : "border-transparent text-muted-foreground hover:text-white"
                 }`}
               >
@@ -315,7 +315,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 onClick={() => setActiveTab("crew")}
                 className={`px-6 py-3.5 text-xs font-bold uppercase tracking-widest border-b-2 transition-all ${
                   activeTab === "crew"
-                    ? "border-[#00e054] text-white"
+                    ? "border-primary text-white"
                     : "border-transparent text-muted-foreground hover:text-white"
                 }`}
               >
@@ -329,21 +329,21 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
             {/* Search Input */}
             <div className="relative flex-1 max-w-sm">
               <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
-                <Search className="h-4 w-4 text-[#678]" />
+                <Search className="h-4 w-4 text-muted-foreground" />
               </span>
               <input
                 type="text"
                 placeholder="Filter by title, character, role..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full h-10 pl-9 pr-4 rounded bg-[#1c2228] border border-border/40 text-sm text-white placeholder-[#678] focus:outline-none focus:border-[#00e054] transition-all"
+                className="w-full h-10 rounded border border-border/40 bg-card pl-9 pr-4 text-sm text-white placeholder:text-muted-foreground focus:border-primary focus:outline-none transition-all"
               />
             </div>
 
             {/* Select Options */}
             <div className="flex flex-wrap items-center gap-3">
               {/* Media Type Filter */}
-              <div className="flex items-center gap-2 bg-[#1c2228]/50 border border-border/40 rounded px-3 py-1.5">
+              <div className="flex items-center gap-2 rounded border border-border/40 bg-card/50 px-3 py-1.5">
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                   Type:
                 </span>
@@ -352,20 +352,20 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                   onChange={(e) => setMediaFilter(e.target.value as any)}
                   className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
-                  <option value="all" className="bg-[#14181c]">
+                  <option value="all" className="bg-background">
                     All
                   </option>
-                  <option value="movie" className="bg-[#14181c]">
+                  <option value="movie" className="bg-background">
                     Movies
                   </option>
-                  <option value="tv" className="bg-[#14181c]">
+                  <option value="tv" className="bg-background">
                     TV Series
                   </option>
                 </select>
               </div>
 
               {/* Sort Dropdown */}
-              <div className="flex items-center gap-2 bg-[#1c2228]/50 border border-border/40 rounded px-3 py-1.5">
+              <div className="flex items-center gap-2 rounded border border-border/40 bg-card/50 px-3 py-1.5">
                 <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
                 <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                   Sort:
@@ -375,16 +375,16 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                   onChange={(e) => setSortBy(e.target.value as any)}
                   className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
-                  <option value="popularity" className="bg-[#14181c]">
+                  <option value="popularity" className="bg-background">
                     Popularity
                   </option>
-                  <option value="rating" className="bg-[#14181c]">
+                  <option value="rating" className="bg-background">
                     Highest Rating
                   </option>
-                  <option value="date-desc" className="bg-[#14181c]">
+                  <option value="date-desc" className="bg-background">
                     Newest Date
                   </option>
-                  <option value="date-asc" className="bg-[#14181c]">
+                  <option value="date-asc" className="bg-background">
                     Oldest Date
                   </option>
                 </select>
@@ -405,7 +405,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
             ))}
           </div>
         ) : (
-          <div className="py-20 text-center text-[#678] border border-dashed border-border/40 rounded-lg">
+          <div className="py-20 text-center text-muted-foreground border border-dashed border-border/40 rounded-lg">
             No filmography entries match the selected filters.
           </div>
         )}
@@ -461,7 +461,7 @@ function PersonMovieCard({
   return (
     <div className="flex flex-col h-full group/card">
       {/* Poster wrapper */}
-      <Link href={href} className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-[#1c2228] transition-all duration-200 group-hover/card:border-[#00e054] group-hover/card:shadow-lg group-hover/card:shadow-[#00e054]/10">
+      <Link href={href} className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-card transition-all duration-200 group-hover/card:border-primary group-hover/card:shadow-lg group-hover/card:shadow-primary/10">
         <Image
           src={posterUrl}
           alt={movie.title}
@@ -472,12 +472,12 @@ function PersonMovieCard({
 
         {/* Media Tag */}
         {isTV ? (
-          <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-[#40bcf4]/90 px-1.5 py-0.5 backdrop-blur-sm select-none">
+          <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-indigo-300/90 px-1.5 py-0.5 backdrop-blur-sm select-none">
             <Tv className="h-2.5 w-2.5 text-white" />
             <span className="text-[9px] font-bold text-white uppercase">TV</span>
           </div>
         ) : (
-          <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-[#00e054]/95 px-1.5 py-0.5 backdrop-blur-sm select-none">
+          <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-primary/95 px-1.5 py-0.5 backdrop-blur-sm select-none">
             <Film className="h-2.5 w-2.5 text-white" />
             <span className="text-[9px] font-bold text-white uppercase">Movie</span>
           </div>
@@ -486,7 +486,7 @@ function PersonMovieCard({
         {/* Rating overlay badge */}
         {parseFloat(tmdbRating) > 0 && (
           <div className="absolute right-2 top-2 flex items-center gap-0.5 rounded bg-black/75 px-1.5 py-0.5 backdrop-blur-sm select-none">
-            <Star className="h-2.5 w-2.5 fill-[#ff8000] text-[#ff8000]" />
+            <Star className="h-2.5 w-2.5 fill-accent text-accent" />
             <span className="text-[9px] font-extrabold text-white">
               {tmdbRating}
             </span>
@@ -500,7 +500,7 @@ function PersonMovieCard({
           {/* Film Title */}
           <Link
             href={href}
-            className="text-sm font-bold text-white hover:text-[#00e054] transition-colors line-clamp-2 leading-tight"
+            className="text-sm font-bold text-white transition-colors hover:text-primary line-clamp-2 leading-tight"
           >
             {movie.title}
           </Link>
@@ -520,7 +520,7 @@ function PersonMovieCard({
         </div>
 
         {/* Year and secondary scores */}
-        <div className="mt-2 flex items-center gap-2.5 text-[11px] text-[#678] select-none">
+        <div className="mt-2 flex items-center gap-2.5 text-[11px] text-muted-foreground select-none">
           {year && <span className="font-semibold">{year}</span>}
           {omdbRatings?.imdb && (
             <span className="flex items-center gap-0.5 text-white" title="IMDb Score">

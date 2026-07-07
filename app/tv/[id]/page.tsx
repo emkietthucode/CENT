@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Clock, Globe, Tv, Users, User } from "lucide-react";
 import {
@@ -21,6 +22,22 @@ import { Footer } from "@/components/footer";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+}
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+
+  try {
+    const show = await fetchMovieDetails(id, "tv");
+    const year = getYear(show.release_date || (show as any).first_air_date);
+    return {
+      title: year ? `${show.title} (${year})` : show.title,
+    };
+  } catch {
+    return {
+      title: "TV Series",
+    };
+  }
 }
 
 async function fetchOmdbServer(title: string, year: number | null, mediaType: "movie" | "tv"): Promise<any> {
@@ -127,7 +144,7 @@ export default async function TVDetailPage({ params }: PageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="cinematic-shell min-h-screen bg-background">
       <DetailHeader currentMedia={{
         id: show.id,
         title: show.title,
@@ -138,22 +155,22 @@ export default async function TVDetailPage({ params }: PageProps) {
 
       {/* ── Hero Backdrop ── */}
       {backdropUrl && (
-        <div className="relative mx-auto max-w-[1200px] bg-[#0a0d10]" style={{ height: 520 }}>
+        <div className="relative mx-auto max-w-[1200px] bg-background" style={{ height: 520 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={backdropUrl} alt={show.title} className="h-full w-full"
             style={{ objectFit: "cover", objectPosition: "center top" }} />
           <div className="pointer-events-none absolute inset-0"
             style={{
               background: `
-                linear-gradient(to bottom, #14181c 0%, transparent 18%, transparent 62%, #14181c 100%),
-                linear-gradient(to right,  #14181c 0%, transparent 12%, transparent 88%, #14181c 100%)
+                linear-gradient(to bottom, #0a0c12 0%, transparent 18%, transparent 62%, #0a0c12 100%),
+                linear-gradient(to right,  #0a0c12 0%, transparent 12%, transparent 88%, #0a0c12 100%)
               `
             }} />
         </div>
       )}
 
       {/* ── Main content ── */}
-      <div className="mx-auto max-w-[1200px] px-4">
+      <div className="cinematic-container">
         <div className={`flex gap-8 ${backdropUrl ? "-mt-40 relative z-10" : "mt-8"}`}>
 
           {/* Poster */}
@@ -172,10 +189,10 @@ export default async function TVDetailPage({ params }: PageProps) {
 
           {/* Info */}
           <div className="flex-1 pt-6 min-w-0">
-            <h1 className="text-4xl font-black text-white leading-tight tracking-tight">{show.title}</h1>
+            <h1 className="text-4xl font-black leading-tight tracking-tight text-white">{show.title}</h1>
 
             {show.tagline && (
-              <p className="mt-2 text-sm italic text-[#9ab] uppercase tracking-widest">{show.tagline}</p>
+              <p className="mt-2 text-sm italic uppercase tracking-widest text-muted-foreground">{show.tagline}</p>
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -210,10 +227,10 @@ export default async function TVDetailPage({ params }: PageProps) {
             {/* ── Ratings row ── */}
             <div className="mt-5 flex flex-wrap gap-3">
               {/* TMDB */}
-              <div className="flex flex-col items-center justify-between rounded-md bg-[#1c2228] border border-border/50 px-3 py-2.5 min-w-[72px]">
-                <span className="text-[9px] font-bold text-[#9ab] uppercase tracking-widest">TMDB</span>
+              <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
+                <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">TMDB</span>
                 <div className="my-1 flex items-baseline gap-0.5">
-                  <span className="text-[11px] text-[#01b4e4]">★</span>
+                  <span className="text-[11px] text-primary">★</span>
                   <span className="text-base font-black text-white leading-none">{show.vote_average?.toFixed(1)}</span>
                   <span className="text-[9px] text-muted-foreground">/10</span>
                 </div>
@@ -222,10 +239,10 @@ export default async function TVDetailPage({ params }: PageProps) {
 
               {/* IMDb */}
               {omdbRatings.imdb && (
-                <div className="flex flex-col items-center justify-between rounded-md bg-[#1c2228] border border-border/50 px-3 py-2.5 min-w-[72px]">
-                  <span className="text-[9px] font-bold text-[#9ab] uppercase tracking-widest">IMDb</span>
+                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">IMDb</span>
                   <div className="my-1 flex items-baseline gap-0.5">
-                    <span className="text-[11px] text-[#f5c518]">★</span>
+                    <span className="text-[11px] text-[#f4c95d]">★</span>
                     <span className="text-base font-black text-white leading-none">{omdbRatings.imdb}</span>
                     <span className="text-[9px] text-muted-foreground">/10</span>
                   </div>
@@ -237,8 +254,8 @@ export default async function TVDetailPage({ params }: PageProps) {
 
               {/* Rotten Tomatoes */}
               {omdbRatings.rottenTomatoes && (
-                <div className="flex flex-col items-center justify-between rounded-md bg-[#1c2228] border border-border/50 px-3 py-2.5 min-w-[72px]">
-                  <span className="text-[9px] font-bold text-[#9ab] uppercase tracking-widest whitespace-nowrap">Rotten Tom.</span>
+                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
+                  <span className="text-[9px] font-bold uppercase tracking-widest whitespace-nowrap text-muted-foreground">Rotten Tom.</span>
                   <div className="my-1 flex items-center gap-1">
                     <span className="text-sm leading-none">{parseInt(omdbRatings.rottenTomatoes) >= 60 ? "🍅" : "🤢"}</span>
                     <span className="text-base font-black text-white leading-none">{omdbRatings.rottenTomatoes}</span>
@@ -249,15 +266,15 @@ export default async function TVDetailPage({ params }: PageProps) {
 
               {/* Metacritic */}
               {omdbRatings.metacritic && (
-                <div className="flex flex-col items-center justify-between rounded-md bg-[#1c2228] border border-border/50 px-3 py-2.5 min-w-[72px]">
-                  <span className="text-[9px] font-bold text-[#9ab] uppercase tracking-widest">Metacritic</span>
+                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
+                  <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">Metacritic</span>
                   <span
                     className={`my-1 flex h-8 w-10 items-center justify-center rounded font-black text-sm text-white ${
                       parseInt(omdbRatings.metacritic) >= 61
-                        ? "bg-[#54a72a]"
+                        ? "bg-emerald-600"
                         : parseInt(omdbRatings.metacritic) >= 40
-                        ? "bg-[#ffbd3f] text-black"
-                        : "bg-[#ff2a2a]"
+                        ? "bg-amber-400 text-black"
+                        : "bg-red-500"
                     }`}
                   >
                     {omdbRatings.metacritic}
@@ -304,7 +321,7 @@ export default async function TVDetailPage({ params }: PageProps) {
 
           {/* CAST */}
           <div>
-            <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest border-b border-border/60 pb-2 mb-4">Cast</h2>
+            <h2 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground border-b border-border/60 pb-2 mb-4">Cast</h2>
             <div className="space-y-2">
               {topCast.map((actor: any) => (
                 <div key={actor.id} className="flex items-center gap-3">
@@ -316,7 +333,7 @@ export default async function TVDetailPage({ params }: PageProps) {
                     )}
                   </Link>
                   <div className="min-w-0">
-                    <Link href={`/person/${actor.id}`} className="text-xs font-semibold text-white hover:text-[#00e054] transition-colors truncate block">
+                    <Link href={`/person/${actor.id}`} className="block truncate text-xs font-semibold text-white transition-colors hover:text-primary">
                       {actor.name}
                     </Link>
                     <p className="text-[10px] text-muted-foreground truncate">{actor.character}</p>
@@ -328,7 +345,7 @@ export default async function TVDetailPage({ params }: PageProps) {
 
           {/* CREW */}
           <div>
-            <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest border-b border-border/60 pb-2 mb-4">Crew</h2>
+            <h2 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground border-b border-border/60 pb-2 mb-4">Crew</h2>
             <div className="space-y-4">
               {allDirectors.length > 0 && (
                 <div>
@@ -338,7 +355,7 @@ export default async function TVDetailPage({ params }: PageProps) {
                       <Link
                         key={c.keyId}
                         href={`/person/${c.id}`}
-                        className="text-xs font-semibold text-white bg-[#1c2228] px-2 py-1 rounded hover:bg-[#2c3440] hover:text-[#00e054] transition-colors"
+                        className="rounded bg-card px-2 py-1 text-xs font-semibold text-white transition-colors hover:bg-secondary hover:text-primary"
                       >
                         {c.name}
                       </Link>
@@ -351,7 +368,7 @@ export default async function TVDetailPage({ params }: PageProps) {
                   <span className="text-[10px] text-muted-foreground uppercase tracking-widest">Writer</span>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {writers.map((c: any) => (
-                      <span key={`${c.id}-${c.job}`} className="text-xs text-foreground/90 bg-[#1c2228] px-2 py-1 rounded">{c.name}</span>
+                      <span key={`${c.id}-${c.job}`} className="rounded bg-card px-2 py-1 text-xs text-foreground/90">{c.name}</span>
                     ))}
                   </div>
                 </div>
@@ -361,7 +378,7 @@ export default async function TVDetailPage({ params }: PageProps) {
                   <span className="text-[10px] text-muted-foreground uppercase tracking-widest">Producers</span>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {producers.map((c: any) => (
-                      <span key={c.id} className="text-xs text-foreground/90 bg-[#1c2228] px-2 py-1 rounded">{c.name}</span>
+                      <span key={c.id} className="rounded bg-card px-2 py-1 text-xs text-foreground/90">{c.name}</span>
                     ))}
                   </div>
                 </div>
@@ -371,7 +388,7 @@ export default async function TVDetailPage({ params }: PageProps) {
 
           {/* DETAILS */}
           <div>
-            <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest border-b border-border/60 pb-2 mb-4">Details</h2>
+            <h2 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground border-b border-border/60 pb-2 mb-4">Details</h2>
             <div className="space-y-2.5 text-xs">
               {year && (
                 <div className="flex gap-2">

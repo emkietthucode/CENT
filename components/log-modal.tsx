@@ -68,7 +68,7 @@ function StarRating({ rating, onRatingChange }: StarRatingProps) {
             }}
           >
             {/* Nền: sao rỗng */}
-            <svg viewBox="0 0 24 24" className="absolute inset-0 h-7 w-7 text-[#678]" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <svg viewBox="0 0 24 24" className="absolute inset-0 h-7 w-7 text-muted-foreground" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path strokeLinecap="round" strokeLinejoin="round" d={STAR_PATH} />
             </svg>
 
@@ -76,7 +76,7 @@ function StarRating({ rating, onRatingChange }: StarRatingProps) {
             {(isFull || isHalf) && (
               <svg
                 viewBox="0 0 24 24"
-                className="absolute inset-0 h-7 w-7 text-[#00e054]"
+                className="absolute inset-0 h-7 w-7 text-primary"
                 fill="currentColor"
                 style={isHalf ? { clipPath: "inset(0 50% 0 0)" } : undefined}
               >
@@ -520,32 +520,32 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     <Dialog open={open} onOpenChange={handleClose}>
       {/* sm:!max-w-[800px] ghi đè sm:max-w-lg trong DialogContent base class */}
       <DialogContent
-        className="sm:!max-w-[800px] gap-0 overflow-hidden border border-border/30 bg-[#14181c] p-0 sm:rounded-lg shadow-2xl"
+        className="sm:!max-w-[800px] gap-0 overflow-hidden border border-border/40 bg-card p-0 sm:rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
         showCloseButton={false}
         onPointerDownOutside={(e) => e.preventDefault()}
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
 
         {/* ── Header ── */}
-        <div className="flex items-center justify-between border-b border-border/40 px-5 py-4 bg-[#182027]/40">
+        <div className="flex items-center justify-between border-b border-border/40 px-5 py-4 bg-background/60 backdrop-blur-sm">
           <div className="flex items-center gap-3">
             {step === 2 && !editEntry && (
               <button
                 onClick={() => { setStep(1); setSelectedMovie(null); }}
-                className="flex items-center gap-1 rounded bg-[#00c030] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#00e054] active:scale-95 transition-all"
+                className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-primary-foreground transition-all hover:brightness-105 active:scale-95"
               >
                 <ChevronLeft className="h-4 w-4" />
                 BACK
               </button>
             )}
-            <DialogTitle className="text-base font-extrabold uppercase tracking-widest text-white">
+            <DialogTitle className="text-base font-extrabold uppercase tracking-[0.28em] text-white">
               {editEntry ? "Edit diary entry" : step === 1 ? "Add to diary" : "Log movie"}
             </DialogTitle>
           </div>
           <DialogDescription className="sr-only">
             Search for a movie or TV series, then set the season, watched date, rating, and review.
           </DialogDescription>
-          <button onClick={handleClose} className="text-[#678] hover:text-white transition-colors">
+          <button onClick={handleClose} className="text-muted-foreground transition-colors hover:text-white">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -561,26 +561,26 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                   placeholder="Search movies or TV series..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-12 w-full border border-border/40 bg-[#1c2228] text-white placeholder:text-[#678] focus-visible:ring-2 focus-visible:ring-[#00e054]"
+                  className="h-12 w-full border border-border/40 bg-card/90 text-white placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary"
                   autoFocus
                 />
                 {(searchLoading || detailLoading) && (
-                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-[#00e054]" />
+                  <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-primary" />
                 )}
               </div>
 
-              <p className="mt-2 text-xs text-[#678]">
+              <p className="mt-2 text-xs text-muted-foreground">
                 Supports Vietnamese, English, Chinese, Japanese, Korean and other languages
               </p>
 
               {/* Results */}
               {searchResults.length > 0 && (
-                <div className="mt-4 max-h-[340px] w-full max-w-2xl overflow-y-auto rounded bg-[#1c2228] border border-border/40 divide-y divide-border/20">
+                <div className="mt-4 max-h-[340px] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border/40 bg-card divide-y divide-border/20">
                   {searchResults.map((item) => (
                     <button
                       key={`${item.media_type}-${item.id}`}
                       onClick={() => handleSelectMovie(item)}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-[#2c3440]/30 transition-colors"
+                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-primary/8"
                     >
                       {/* Poster nhỏ */}
                       <div className="relative h-16 w-11 flex-shrink-0 overflow-hidden rounded border border-border/30">
@@ -599,11 +599,11 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                           <p className="font-extrabold text-white truncate text-sm">{item.title}</p>
                           {/* Badge: TV Series hoặc Movie */}
                           {item.media_type === "tv" ? (
-                            <span className="flex-shrink-0 flex items-center gap-1 rounded bg-[#40bcf4]/20 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#40bcf4]">
+                            <span className="flex-shrink-0 flex items-center gap-1 rounded bg-indigo-400/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-200">
                               <Tv className="h-3 w-3" /> TV
                             </span>
                           ) : (
-                            <span className="flex-shrink-0 flex items-center gap-1 rounded bg-[#00e054]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#00e054]">
+                            <span className="flex-shrink-0 flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary">
                               <Film className="h-3 w-3" /> Movie
                             </span>
                           )}
@@ -611,13 +611,13 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
 
                         {/* Tên gốc (nếu khác tên tiếng Anh) */}
                         {item.original_title && item.original_title !== item.title && (
-                          <p className="text-xs text-[#678] truncate">{item.original_title}</p>
+                          <p className="text-xs text-muted-foreground truncate">{item.original_title}</p>
                         )}
 
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {getYear(item.release_date) ?? "N/A"}
                           {item.vote_average > 0 && (
-                            <span className="ml-2 text-[#00e054] font-semibold">★ {item.vote_average.toFixed(1)}</span>
+                            <span className="ml-2 font-semibold text-primary">★ {item.vote_average.toFixed(1)}</span>
                           )}
                         </p>
                       </div>
@@ -627,7 +627,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
               )}
 
               {searchQuery.trim() && !searchLoading && searchResults.length === 0 && (
-                <p className="mt-6 text-sm text-[#678]">
+                <p className="mt-6 text-sm text-muted-foreground">
                   No results found for &quot;{searchQuery}&quot;
                 </p>
               )}
@@ -636,7 +636,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
             /* ── Step 2: Log Entry ── */
             <div className="flex gap-6">
               {/* Poster */}
-              <div className="relative h-[300px] w-[200px] flex-shrink-0 overflow-hidden rounded shadow-2xl border border-border/20">
+              <div className="relative h-[300px] w-[200px] flex-shrink-0 overflow-hidden rounded-2xl border border-border/20 shadow-2xl">
                 {selectedMovie && (
                   <Image
                     src={getPosterUrl(selectedMovie.poster_path, "w342")}
@@ -653,18 +653,18 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                 {/* Title + Type Badge */}
                 <div>
                   <div className="flex flex-wrap items-baseline gap-2.5">
-                    <h2 className="text-2xl font-black text-white leading-tight tracking-tight">
+                    <h2 className="text-2xl font-black leading-tight tracking-tight text-white">
                       {selectedMovie?.title}
                     </h2>
-                    {year && <span className="text-lg font-bold text-[#9ab]">{year}</span>}
+                    {year && <span className="text-lg font-bold text-muted-foreground">{year}</span>}
                   </div>
                   <div className="flex items-center gap-2 mt-1.5">
                     {isTV ? (
-                      <span className="flex items-center gap-1 rounded bg-[#40bcf4]/20 px-2 py-0.5 text-[10px] font-bold text-[#40bcf4] uppercase tracking-wider">
+                      <span className="flex items-center gap-1 rounded bg-indigo-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-200">
                         <Tv className="h-3 w-3" /> TV Series
                       </span>
                     ) : (
-                      <span className="flex items-center gap-1 rounded bg-[#00e054]/10 px-2 py-0.5 text-[10px] font-bold text-[#00e054] uppercase tracking-wider">
+                      <span className="flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
                         <Film className="h-3 w-3" /> Movie
                       </span>
                     )}
@@ -681,8 +681,8 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                 <div className="flex flex-wrap items-center gap-3.5">
                   
                   {/* Watched On */}
-                  <div className="flex items-center gap-2.5 bg-[#2c3440]/30 rounded-md px-3.5 py-1.5 border border-border/30">
-                    <span className="text-xs font-semibold text-[#9ab] uppercase tracking-wider">Watched on</span>
+                  <div className="flex items-center gap-2.5 rounded-md border border-border/30 bg-card/60 px-3.5 py-1.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Watched on</span>
                     <DatePicker
                       value={watchedOn}
                       onChange={(dateStr) => setWatchedOn(dateStr)}
@@ -691,12 +691,12 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                   
                   {/* Dropdown Season Selection (Chỉ TV series nhiều season) */}
                   {isTV && numSeasons > 1 && (
-                    <div className="flex items-center gap-2.5 bg-[#2c3440]/30 rounded-md px-3.5 py-1.5 border border-border/30">
-                      <span className="text-xs font-semibold text-[#9ab] uppercase tracking-wider">Season</span>
+                    <div className="flex items-center gap-2.5 rounded-md border border-border/30 bg-card/60 px-3.5 py-1.5">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Season</span>
                       <select
                         value={selectedSeason ?? 1}
                         onChange={(e) => setSelectedSeason(Number(e.target.value))}
-                        className="bg-[#1c2228] text-xs font-bold text-white border border-border/30 rounded px-2.5 py-1 focus:outline-none focus:border-[#00e054] transition-colors cursor-pointer"
+                        className="cursor-pointer rounded border border-border/30 bg-card px-2.5 py-1 text-xs font-bold text-white transition-colors focus:border-primary focus:outline-none"
                       >
                         {Array.from({ length: numSeasons }, (_, i) => i + 1).map((s) => {
                           const customName = customSeasonNames[String(s)];
@@ -718,14 +718,14 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                   placeholder="Write your review..."
                   value={review}
                   onChange={(e) => setReview(e.target.value)}
-                  className="h-28 w-full resize-none rounded-md border border-border/30 bg-[#1c2228] px-4 py-3 text-sm text-white placeholder:text-muted-foreground/50 focus:outline-none focus:border-[#00e054] focus:ring-1 focus:ring-[#00e054]/30 transition-all duration-200"
+                  className="h-28 w-full resize-none rounded-md border border-border/30 bg-card px-4 py-3 text-sm text-white placeholder:text-muted-foreground/50 transition-all duration-200 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30"
                 />
 
                 {/* Rating + Like Box */}
-                <div className="flex items-center gap-6 bg-[#2c3440]/35 rounded-lg px-5 py-3.5 border border-border/30 max-w-sm">
+                <div className="flex max-w-sm items-center gap-6 rounded-lg border border-border/30 bg-card/60 px-5 py-3.5">
                   {/* Rating */}
                   <div className="flex flex-col gap-1.5 flex-1">
-                    <span className="text-[10px] font-bold text-[#9ab] uppercase tracking-wider">Rating</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Rating</span>
                     <div className="flex items-center h-8">
                       <StarRating rating={rating} onRatingChange={setRating} />
                     </div>
@@ -736,17 +736,17 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
 
                   {/* Like */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-[10px] font-bold text-[#9ab] uppercase tracking-wider text-center">Like</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-center text-muted-foreground">Like</span>
                     <div className="flex items-center justify-center h-8 w-12">
                       <button 
                         type="button" 
                         onClick={() => setLiked(!liked)} 
-                        className="p-1.5 rounded-full hover:bg-white/10 active:scale-95 transition-all text-[#678] hover:text-[#ff8000]"
+                        className="rounded-full p-1.5 text-muted-foreground transition-all hover:bg-white/10 hover:text-accent active:scale-95"
                         title="Like this film"
                       >
                         <Heart
                           className={`h-6 w-6 transition-colors ${
-                            liked ? "fill-[#ff8000] text-[#ff8000]" : "fill-transparent currentColor"
+                            liked ? "fill-accent text-accent" : "fill-transparent currentColor"
                           }`}
                         />
                       </button>
@@ -760,13 +760,13 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
 
         {/* ── Footer: Save & Delete buttons ── */}
         {step === 2 && (
-          <div className="flex justify-between items-center border-t border-border/40 px-5 py-4 w-full bg-[#182027]/40">
+          <div className="flex w-full items-center justify-between border-t border-border/40 bg-background/60 px-5 py-4">
             <div>
               {editEntry && (
                 <button
                   onClick={handleDelete}
                   disabled={deleting || saving}
-                  className="flex items-center gap-2 rounded bg-red-600 hover:bg-red-500 px-5 py-2.5 font-bold uppercase tracking-wider text-white disabled:opacity-60 active:scale-95 transition-all text-xs shadow-lg shadow-red-600/10"
+                  className="flex items-center gap-2 rounded-full bg-red-500 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white shadow-lg shadow-red-600/10 transition-all hover:bg-red-400 disabled:opacity-60 active:scale-95"
                 >
                   {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
                   Delete Log
@@ -777,7 +777,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
               <button
                 onClick={handleSave}
                 disabled={saving || deleting}
-                className="flex items-center gap-2 rounded bg-[#00c030] px-6 py-2.5 font-bold uppercase tracking-wider text-white hover:bg-[#00e054] disabled:opacity-60 active:scale-95 transition-all text-xs"
+                className="flex items-center gap-2 rounded-full bg-primary px-6 py-2.5 text-xs font-bold uppercase tracking-wider text-primary-foreground transition-all hover:brightness-105 disabled:opacity-60 active:scale-95"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 {saving ? "Saving..." : "Save entry"}

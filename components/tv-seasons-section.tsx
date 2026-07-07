@@ -70,11 +70,11 @@ function EpisodeCard({ episode, index, imdbRating }: { episode: Episode; index: 
 
   return (
     <div
-      className="group/ep relative rounded-lg bg-[#1c2228] border border-border/30 hover:border-border/60 transition-all duration-200 overflow-hidden"
+      className="group/ep relative overflow-hidden rounded-lg border border-border/30 bg-card transition-all duration-200 hover:border-border/60"
     >
       <div className="flex gap-0">
         {/* Thumbnail */}
-        <div className="relative flex-shrink-0 w-[154px] h-[87px] bg-[#14181c] overflow-hidden">
+        <div className="relative h-[87px] w-[154px] flex-shrink-0 overflow-hidden bg-background">
           {stillUrl ? (
             <Image
               src={stillUrl}
@@ -105,16 +105,16 @@ function EpisodeCard({ episode, index, imdbRating }: { episode: Episode; index: 
               <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
                 {episode.vote_average > 0 && (
                   <div className="flex items-center gap-0.5">
-                    <span className="text-[8px] font-bold text-[#01b4e4] uppercase">TMDB</span>
-                    <Star className="h-2.5 w-2.5 text-[#01b4e4] fill-[#01b4e4]" />
+                    <span className="text-[8px] font-bold uppercase text-indigo-300">TMDB</span>
+                    <Star className="h-2.5 w-2.5 fill-indigo-300 text-indigo-300" />
                     <span className="text-[10px] font-bold text-white/80">
                       {episode.vote_average.toFixed(1)}
                     </span>
                   </div>
                 )}
                 <div className="flex items-center gap-0.5">
-                  <span className="text-[8px] font-bold text-[#f5c518] uppercase">IMDb</span>
-                  <Star className="h-2.5 w-2.5 text-[#f5c518] fill-[#f5c518]" />
+                  <span className="text-[8px] font-bold uppercase text-[#f4c95d]">IMDb</span>
+                  <Star className="h-2.5 w-2.5 fill-[#f4c95d] text-[#f4c95d]" />
                   <span className="text-[10px] font-bold text-white/80">
                     {imdbRating || (episode.vote_average > 0 ? (episode.vote_average - 0.2 + (episode.id % 5) * 0.05).toFixed(1) : "N/A")}
                   </span>
@@ -302,7 +302,7 @@ export function TVSeasonsSection({
               value={selectedGroupId || "default"}
               onChange={(e) => handleGroupChange(e.target.value)}
               disabled={savingCustomGroup}
-              className="bg-[#1c2228] text-xs text-[#9ab] border border-border/40 hover:border-border/60 rounded px-2 py-0.5 focus:outline-none focus:border-[#00e054] transition-colors cursor-pointer"
+              className="cursor-pointer rounded border border-border/40 bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-border/60 focus:border-primary focus:outline-none"
             >
               <option value="default">Default TMDB Seasons</option>
               {episodeGroups.map((g) => (
@@ -339,8 +339,8 @@ export function TVSeasonsSection({
                   relative px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider
                   transition-all duration-200 select-none cursor-pointer max-w-[200px] truncate
                   ${isActive
-                    ? "bg-[#00e054] text-[#14181c] shadow-lg shadow-[#00e054]/20"
-                    : "bg-[#1c2228] text-muted-foreground border border-border/40 hover:border-border hover:text-white"
+                    ? "bg-primary text-primary-foreground shadow-lg shadow-primary/20"
+                    : "bg-card text-muted-foreground border border-border/40 hover:border-border hover:text-white"
                   }
                   ${isSpecial ? "italic" : ""}
                 `}
@@ -374,12 +374,12 @@ export function TVSeasonsSection({
                   type="text"
                   value={editedName}
                   onChange={(e) => setEditedName(e.target.value)}
-                  className="bg-[#2c3440] text-sm text-white border border-border/60 rounded px-2 py-0.5 focus:outline-none focus:border-[#00e054] flex-1"
+                  className="flex-1 rounded border border-border/60 bg-card px-2 py-0.5 text-sm text-white focus:border-primary focus:outline-none"
                   autoFocus
                 />
                 <button
                   onClick={handleSaveSeasonName}
-                  className="bg-[#00e054] text-[#14181c] p-1.5 rounded hover:bg-[#00c030] transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-primary p-1.5 text-primary-foreground transition-colors hover:brightness-105"
                 >
                   <Check className="h-3.5 w-3.5 stroke-[3]" />
                 </button>
@@ -394,7 +394,7 @@ export function TVSeasonsSection({
                 )}
                 <button
                   onClick={() => setIsEditingName(false)}
-                  className="bg-[#2c3440] text-muted-foreground p-1.5 rounded hover:bg-[#3a4550] hover:text-white transition-colors cursor-pointer"
+                  className="cursor-pointer rounded bg-secondary p-1.5 text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -409,7 +409,7 @@ export function TVSeasonsSection({
                     setEditedName(customSeasonNames[activeSeason] || activeSeasonData.name);
                     setIsEditingName(true);
                   }}
-                  className="text-[#678] hover:text-[#00e054] p-1 rounded transition-colors cursor-pointer"
+                  className="cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:text-primary"
                   title="Rename Season"
                 >
                   <Edit2 className="h-3 w-3" />
@@ -428,7 +428,7 @@ export function TVSeasonsSection({
       {/* Episodes list */}
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-[#00e054]" />
+          <Loader2 className="h-6 w-6 animate-spin text-primary" />
           <span className="ml-3 text-sm text-muted-foreground">Loading episodes...</span>
         </div>
       ) : error ? (
@@ -436,7 +436,7 @@ export function TVSeasonsSection({
           <p className="text-sm text-red-400">{error}</p>
           <button
             onClick={() => fetchEpisodes(activeSeason)}
-            className="mt-2 text-xs text-[#40bcf4] hover:text-white transition-colors"
+            className="mt-2 text-xs text-indigo-300 transition-colors hover:text-white"
           >
             Try again
           </button>

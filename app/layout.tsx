@@ -1,24 +1,28 @@
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { Space_Grotesk, IBM_Plex_Mono } from 'next/font/google'
 import './globals.css'
 
-const geistSans = Geist({
+const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
-  variable: '--font-geist-sans',
+  variable: '--font-space-grotesk',
 })
 
-const geistMono = Geist_Mono({
+const ibmPlexMono = IBM_Plex_Mono({
+  weight: ['400', '500', '700'],
   subsets: ['latin'],
-  variable: '--font-geist-mono',
+  variable: '--font-ibm-plex-mono',
 })
 
 export const metadata: Metadata = {
-  title: 'CEnt — Personal Movie Diary',
-  description: 'Track, rate, and log every movie you watch. Your personal cinema diary.',
-  keywords: ['movies', 'movie diary', 'movie reviews', 'letterboxd', 'cent'],
+  title: {
+    default: 'CENT',
+    template: '%s - CENT',
+  },
+  description: 'A premium film diary for logging movies, tracking ratings, and curating your watch history.',
+  keywords: ['movies', 'movie diary', 'film log', 'cinema vault', 'cent'],
   openGraph: {
-    title: 'CEnt — Personal Movie Diary',
-    description: 'Track, rate, and log every movie you watch.',
+    title: 'CENT',
+    description: 'A premium film diary for logging movies, tracking ratings, and curating your watch history.',
     type: 'website',
   },
 }
@@ -29,8 +33,8 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="vi" className="bg-background" suppressHydrationWarning>
-      <body className={`${geistSans.variable} ${geistMono.variable} font-sans antialiased bg-background text-foreground`} suppressHydrationWarning>
+    <html lang="vi" className="bg-background dark" suppressHydrationWarning>
+      <body className={`${spaceGrotesk.variable} ${ibmPlexMono.variable} font-sans antialiased bg-background text-foreground`} suppressHydrationWarning>
         {children}
       </body>
     </html>

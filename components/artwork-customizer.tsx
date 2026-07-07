@@ -132,13 +132,13 @@ export function ArtworkCustomizer({
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent 
-        className="sm:max-w-[850px] max-h-[85vh] flex flex-col gap-0 p-0 overflow-hidden bg-[#1c2228] border border-border/60 text-white rounded-lg shadow-2xl"
+        className="sm:max-w-[850px] max-h-[85vh] flex flex-col gap-0 p-0 overflow-hidden rounded-2xl border border-border/60 bg-card text-white shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
         showCloseButton={false}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border/40 px-6 py-4 bg-[#14181c]">
+        <div className="flex items-center justify-between border-b border-border/40 bg-background/60 px-6 py-4">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-[#00e054]" />
+            <Sparkles className="h-5 w-5 text-primary" />
             <DialogTitle className="text-lg font-black tracking-tight text-white uppercase">
               Customize Artwork
             </DialogTitle>
@@ -148,7 +148,7 @@ export function ArtworkCustomizer({
           </DialogDescription>
           <button
             onClick={onClose}
-            className="rounded-full p-1 text-[#9ab] hover:bg-secondary hover:text-white transition-all duration-200"
+            className="rounded-full p-1 text-muted-foreground transition-all duration-200 hover:bg-secondary hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -157,13 +157,13 @@ export function ArtworkCustomizer({
         {/* Content Tabs */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3">
-            <Loader2 className="h-8 w-8 animate-spin text-[#00e054]" />
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
             <p className="text-sm text-muted-foreground animate-pulse">Fetching artwork from TMDB...</p>
           </div>
         ) : (
           <Tabs defaultValue="posters" className="flex-1 flex flex-col overflow-hidden min-h-0">
-            <div className="bg-[#161b20] border-b border-border/30 px-6 py-2">
-              <TabsList className="bg-[#1c2228] border border-border/40">
+            <div className="border-b border-border/30 bg-background/40 px-6 py-2">
+              <TabsList className="border border-border/40 bg-card">
                 <TabsTrigger value="posters" className="text-xs uppercase tracking-wider font-bold">
                   Posters ({posters.length})
                 </TabsTrigger>
@@ -180,9 +180,9 @@ export function ArtworkCustomizer({
                   {/* Default Poster option */}
                   <div
                     onClick={() => setSelectedPoster(null)}
-                    className={`relative aspect-[2/3] rounded-md overflow-hidden cursor-pointer border-2 transition-all duration-200 group flex flex-col items-center justify-center bg-[#14181c] ${
+                    className={`relative aspect-[2/3] flex flex-col items-center justify-center overflow-hidden rounded-md border-2 bg-background transition-all duration-200 group cursor-pointer ${
                       selectedPoster === null
-                        ? "border-[#00e054] shadow-lg shadow-[#00e054]/10"
+                        ? "border-primary shadow-lg shadow-primary/10"
                         : "border-border/40 hover:border-white"
                     }`}
                   >
@@ -201,11 +201,11 @@ export function ArtworkCustomizer({
                       <span className="text-xs font-black uppercase text-white tracking-widest">Default Poster</span>
                     </div>
                     {selectedPoster === null && (
-                      <div className="absolute top-2 right-2 bg-[#00e054] text-[#14181c] rounded-full p-1 shadow-md">
+                      <div className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground shadow-md">
                         <Check className="h-3 w-3 stroke-[3]" />
                       </div>
                     )}
-                    <div className="absolute bottom-0 inset-x-0 bg-black/85 py-1 text-center text-[9px] font-black uppercase tracking-wider border-t border-border/20 text-[#00e054]">
+                    <div className="absolute inset-x-0 bottom-0 border-t border-border/20 bg-black/85 py-1 text-center text-[9px] font-black uppercase tracking-wider text-primary">
                       TMDB Default
                     </div>
                   </div>
@@ -219,7 +219,7 @@ export function ArtworkCustomizer({
                         onClick={() => setSelectedPoster(img.file_path)}
                         className={`relative aspect-[2/3] rounded-md overflow-hidden cursor-pointer border-2 transition-all duration-200 group ${
                           isSelected
-                            ? "border-[#00e054] shadow-lg shadow-[#00e054]/10"
+                            ? "border-primary shadow-lg shadow-primary/10"
                             : "border-border/40 hover:border-white"
                         }`}
                       >
@@ -231,7 +231,7 @@ export function ArtworkCustomizer({
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         {isSelected && (
-                          <div className="absolute top-2 right-2 bg-[#00e054] text-[#14181c] rounded-full p-1 shadow-md">
+                          <div className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground shadow-md">
                             <Check className="h-3 w-3 stroke-[3]" />
                           </div>
                         )}
@@ -247,9 +247,9 @@ export function ArtworkCustomizer({
                   {/* Default Backdrop option */}
                   <div
                     onClick={() => setSelectedBackdrop(null)}
-                    className={`relative aspect-[16/9] rounded-md overflow-hidden cursor-pointer border-2 transition-all duration-200 group flex flex-col items-center justify-center bg-[#14181c] ${
+                    className={`relative aspect-[16/9] flex flex-col items-center justify-center overflow-hidden rounded-md border-2 bg-background transition-all duration-200 group cursor-pointer ${
                       selectedBackdrop === null
-                        ? "border-[#00e054] shadow-lg shadow-[#00e054]/10"
+                        ? "border-primary shadow-lg shadow-primary/10"
                         : "border-border/40 hover:border-white"
                     }`}
                   >
@@ -268,11 +268,11 @@ export function ArtworkCustomizer({
                       <span className="text-xs font-black uppercase text-white tracking-widest">Default Backdrop</span>
                     </div>
                     {selectedBackdrop === null && (
-                      <div className="absolute top-2 right-2 bg-[#00e054] text-[#14181c] rounded-full p-1 shadow-md">
+                      <div className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground shadow-md">
                         <Check className="h-3 w-3 stroke-[3]" />
                       </div>
                     )}
-                    <div className="absolute bottom-0 inset-x-0 bg-black/85 py-1 text-center text-[9px] font-black uppercase tracking-wider border-t border-border/20 text-[#00e054]">
+                    <div className="absolute inset-x-0 bottom-0 border-t border-border/20 bg-black/85 py-1 text-center text-[9px] font-black uppercase tracking-wider text-primary">
                       TMDB Default
                     </div>
                   </div>
@@ -286,7 +286,7 @@ export function ArtworkCustomizer({
                         onClick={() => setSelectedBackdrop(img.file_path)}
                         className={`relative aspect-[16/9] rounded-md overflow-hidden cursor-pointer border-2 transition-all duration-200 group ${
                           isSelected
-                            ? "border-[#00e054] shadow-lg shadow-[#00e054]/10"
+                            ? "border-primary shadow-lg shadow-primary/10"
                             : "border-border/40 hover:border-white"
                         }`}
                       >
@@ -298,7 +298,7 @@ export function ArtworkCustomizer({
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         {isSelected && (
-                          <div className="absolute top-2 right-2 bg-[#00e054] text-[#14181c] rounded-full p-1 shadow-md">
+                          <div className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground shadow-md">
                             <Check className="h-3 w-3 stroke-[3]" />
                           </div>
                         )}
@@ -312,11 +312,11 @@ export function ArtworkCustomizer({
         )}
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between border-t border-border/40 px-6 py-4 bg-[#14181c]">
+        <div className="flex items-center justify-between border-t border-border/40 bg-background/60 px-6 py-4">
           <button
             onClick={handleReset}
             disabled={saving || loading}
-            className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase tracking-wider rounded border border-border/60 hover:bg-[#2c3440] hover:text-white text-muted-foreground disabled:opacity-50 transition-colors"
+            className="flex items-center gap-1.5 rounded border border-border/60 px-4 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-white disabled:opacity-50"
           >
             <RefreshCcw className="h-3.5 w-3.5" />
             Reset to Default
@@ -325,14 +325,14 @@ export function ArtworkCustomizer({
             <button
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2 text-xs font-bold uppercase tracking-wider rounded border border-transparent hover:bg-secondary text-muted-foreground hover:text-white disabled:opacity-50 transition-colors"
+              className="rounded border border-transparent px-4 py-2 text-xs font-bold uppercase tracking-wider text-muted-foreground transition-colors hover:bg-secondary hover:text-white disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               onClick={handleSave}
               disabled={saving || loading}
-              className="flex items-center gap-2 px-5 py-2 text-xs font-bold uppercase tracking-wider rounded bg-[#00e054] text-[#14181c] hover:bg-[#00c030] disabled:opacity-50 shadow-md shadow-[#00e054]/10 transition-colors"
+              className="flex items-center gap-2 rounded bg-primary px-5 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground shadow-md shadow-primary/10 transition-colors hover:brightness-105 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save Changes

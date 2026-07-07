@@ -15,6 +15,10 @@ export default function DiaryPage() {
   const [diaryEntries, setDiaryEntries] = useState<DiaryEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    document.title = "Diary - CENT";
+  }, []);
+
   const loadDiary = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
@@ -47,7 +51,7 @@ export default function DiaryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="cinematic-shell min-h-screen bg-background">
       <Header
         searchQuery={searchQuery}
         onSearchChange={(q) => {
@@ -57,9 +61,9 @@ export default function DiaryPage() {
         onLogClick={() => setLogModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1200px] px-4 py-8">
-        <div className="mb-6 flex items-baseline justify-between border-b border-border pb-4">
-          <h1 className="text-xl font-black text-white tracking-widest uppercase">DIARY</h1>
+      <main className="cinematic-container py-8">
+        <div className="mb-6 flex items-baseline justify-between border-b border-border/70 pb-4">
+          <h1 className="text-xl font-black text-white tracking-[0.28em] uppercase">DIARY</h1>
           <span className="text-xs text-muted-foreground font-semibold">
             {diaryEntries.length} {diaryEntries.length === 1 ? "ENTRY" : "ENTRIES"} LOGGED
           </span>
@@ -67,10 +71,10 @@ export default function DiaryPage() {
 
         {loading ? (
           <div className="flex h-60 items-center justify-center">
-            <span className="animate-pulse text-sm text-[#9ab]">Loading movie diary...</span>
+            <span className="animate-pulse text-sm text-muted-foreground">Loading movie diary...</span>
           </div>
         ) : diaryEntries.length > 0 ? (
-          <div className="bg-[#1c242c]/20 p-6 rounded-lg border border-border/40">
+          <div className="cinematic-surface rounded-2xl p-6">
             <DiarySection
               entries={diaryEntries}
               onDelete={silentRefresh}
@@ -79,11 +83,11 @@ export default function DiaryPage() {
             />
           </div>
         ) : (
-          <div className="flex h-60 flex-col items-center justify-center rounded-lg border border-dashed border-border p-8 text-center bg-card/10">
-            <p className="text-[#9ab] mb-4">You haven't logged any movies in your personal diary yet.</p>
+          <div className="flex h-60 flex-col items-center justify-center rounded-2xl border border-dashed border-border/70 p-8 text-center bg-card/10">
+            <p className="mb-4 text-muted-foreground">You haven't logged any movies in your personal diary yet.</p>
             <button
               onClick={() => setLogModalOpen(true)}
-              className="rounded bg-[#00c030] px-6 py-2.5 font-semibold text-white hover:bg-[#00e054] active:scale-95 transition-all"
+              className="rounded-full bg-primary px-6 py-2.5 font-semibold text-primary-foreground transition-all hover:brightness-105 active:scale-95"
             >
               Log your first movie
             </button>

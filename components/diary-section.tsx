@@ -299,7 +299,7 @@ export async function importFromCSV(
   return { success: successCount, failed: failedCount };
 }
 
-function DiaryStars({ rating, size = "h-3.5 w-3.5", emptyColor = "text-[#2c3440]" }: { rating: number; size?: string; emptyColor?: string }) {
+function DiaryStars({ rating, size = "h-3.5 w-3.5", emptyColor = "text-muted-foreground/30" }: { rating: number; size?: string; emptyColor?: string }) {
   return (
     <div className="flex items-center gap-0.5">
       {[1, 2, 3, 4, 5].map((star) => {
@@ -317,7 +317,7 @@ function DiaryStars({ rating, size = "h-3.5 w-3.5", emptyColor = "text-[#2c3440]
             {(isFull || isHalf) && (
               <svg
                 viewBox="0 0 24 24"
-                className={`absolute inset-0 ${size} text-[#00e054]`}
+                className={`absolute inset-0 ${size} text-primary`}
                 fill="currentColor"
                 style={isHalf ? { clipPath: "inset(0 50% 0 0)" } : undefined}
               >
@@ -385,7 +385,7 @@ function TableStarRating({
             }}
           >
             {/* Background: Empty star */}
-            <svg viewBox="0 0 24 24" className="absolute inset-0 h-4 w-4 text-[#2c3440]" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <svg viewBox="0 0 24 24" className="absolute inset-0 h-4 w-4 text-muted-foreground/30" fill="none" stroke="currentColor" strokeWidth="1.5">
               <path strokeLinecap="round" strokeLinejoin="round" d={STAR_PATH} />
             </svg>
 
@@ -393,7 +393,7 @@ function TableStarRating({
             {(isFull || isHalf) && (
               <svg
                 viewBox="0 0 24 24"
-                className="absolute inset-0 h-4 w-4 text-[#00e054]"
+                className="absolute inset-0 h-4 w-4 text-primary"
                 fill="currentColor"
                 style={isHalf ? { clipPath: "inset(0 50% 0 0)" } : undefined}
               >
@@ -438,9 +438,9 @@ function TableLikeToggle({
   return (
     <button type="button" onClick={handleToggle} className="block mx-auto focus:outline-none">
       {liked ? (
-        <Heart className="h-4 w-4 fill-[#00e054] text-[#00e054] hover:scale-110 active:scale-95 transition-all" />
+        <Heart className="h-4 w-4 fill-primary text-primary hover:scale-110 active:scale-95 transition-all" />
       ) : (
-        <Heart className="h-4 w-4 text-[#678] hover:text-[#00e054] hover:scale-110 active:scale-95 transition-all opacity-0 group-hover/row:opacity-100" />
+        <Heart className="h-4 w-4 text-muted-foreground hover:text-primary hover:scale-110 active:scale-95 transition-all opacity-0 group-hover/row:opacity-100" />
       )}
     </button>
   );
@@ -753,14 +753,14 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => exportToCSV(entries)}
-            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer"
+            className="flex items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer"
             title="Export diary as CSV file"
           >
-            <Download className="h-3 w-3 text-[#00e054]" />
+            <Download className="h-3 w-3 text-primary" />
             Export
           </button>
-          <label className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer">
-            <Upload className="h-3 w-3 text-[#40bcf4]" />
+          <label className="flex items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer">
+            <Upload className="h-3 w-3 text-indigo-300" />
             Import
             <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
           </label>
@@ -773,7 +773,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">TYPE</option>
               <option value="movie">MOVIE</option>
@@ -787,7 +787,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={ratingFilter}
               onChange={(e) => setRatingFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">RATING</option>
               {[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((val) => (
@@ -802,7 +802,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={diaryYearFilter}
               onChange={(e) => setDiaryYearFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">YEAR</option>
               {diaryYears.map((y) => (
@@ -817,7 +817,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={decadeFilter}
               onChange={(e) => setDecadeFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">DECADE</option>
               {movieDecades.map((dec) => (
@@ -832,7 +832,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={genreFilter}
               onChange={(e) => setGenreFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">GENRE</option>
               {allGenres.map((g) => (
@@ -847,7 +847,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
             <select
               value={countryFilter}
               onChange={(e) => setCountryFilter(e.target.value)}
-              className="appearance-none bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md pl-2.5 pr-6 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest cursor-pointer focus:outline-none focus:border-[#00e054]/60 transition-all"
+              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
             >
               <option value="all">COUNTRY</option>
               {allCountries.map((c) => (
@@ -860,7 +860,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
           {/* Sort Toggler */}
           <button
             onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
-            className="flex items-center gap-1.5 bg-[#1c2228] border border-border/40 hover:border-border/80 rounded-md px-3 py-2 text-[10px] font-bold text-muted-foreground hover:text-white uppercase tracking-widest transition-all cursor-pointer shrink-0 whitespace-nowrap"
+            className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white"
           >
             WATCHED DATE {sortOrder === "desc" ? "▼" : "▲"}
           </button>
@@ -871,7 +871,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
       <div className="w-full overflow-x-auto">
         <table className="w-full border-collapse text-left text-xs text-muted-foreground min-w-[700px]">
           <thead>
-            <tr className="border-b border-border/60 text-[9px] font-bold uppercase tracking-widest text-[#678] h-10 select-none">
+            <tr className="h-10 select-none border-b border-border/60 text-[9px] font-bold uppercase tracking-widest text-muted-foreground">
               <th className="w-20 text-center">Month</th>
               <th className="w-12 text-center">Day</th>
               <th className="pl-4">Film</th>
@@ -905,12 +905,12 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
               return (
                 <tr
                   key={entry.id}
-                  className="hover:bg-[#1c2228]/30 transition-colors h-16 group/row"
+                  className="h-16 group/row transition-colors hover:bg-card/40"
                 >
                   {/* Month badge */}
                   <td className="align-middle text-center w-20">
                     {showMonthBadge && (
-                      <div className="flex flex-col items-center justify-center w-16 h-13 rounded bg-[#1c2228] border border-border/40 border-t-4 border-t-[#00e054] text-center select-none shadow-md mx-auto">
+                      <div className="mx-auto flex h-13 w-16 flex-col items-center justify-center rounded border border-border/40 border-t-4 border-t-primary bg-card text-center select-none shadow-md">
                         <div className="text-[10px] font-black tracking-widest text-white uppercase leading-none mt-1">{month.substring(0, 3)}</div>
                         <div className="text-[9px] font-bold text-muted-foreground mt-1 leading-none mb-1">{year}</div>
                       </div>
@@ -926,7 +926,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                   <td className="align-middle pl-4">
                     <div className="flex items-center gap-3">
                       {/* Poster */}
-                      <Link href={href} className="relative h-12 w-8 flex-shrink-0 overflow-hidden rounded border border-border/60 hover:border-[#00e054] transition-colors shadow">
+                      <Link href={href} className="relative h-12 w-8 flex-shrink-0 overflow-hidden rounded border border-border/60 shadow transition-colors hover:border-primary">
                         <Image
                           src={getPosterUrl(entry.poster_path, "w185")}
                           alt={entry.title}
@@ -938,15 +938,15 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                       
                       {/* Title */}
                       <div className="min-w-0">
-                        <Link href={href} className="text-sm font-extrabold text-white hover:text-[#00e054] transition-colors truncate block">
+                        <Link href={href} className="block truncate text-sm font-extrabold text-white transition-colors hover:text-primary">
                           {entry.title}
                         </Link>
                         {!isTV ? (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-[#00e054]/10 px-1.5 py-0.5 text-[8px] font-semibold text-[#00e054] mt-0.5 select-none leading-none">
+                          <span className="mt-0.5 inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 text-[8px] font-semibold leading-none text-primary select-none">
                             <Film className="h-2 w-2" /> Movie
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-[#40bcf4]/10 px-1.5 py-0.5 text-[8px] font-semibold text-[#40bcf4] mt-0.5 select-none leading-none">
+                          <span className="mt-0.5 inline-flex items-center gap-0.5 rounded bg-indigo-400/10 px-1.5 py-0.5 text-[8px] font-semibold leading-none text-indigo-300 select-none">
                             <Tv className="h-2 w-2" /> TV Series
                           </span>
                         )}
@@ -980,7 +980,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                   {/* Rewatch */}
                   <td className="align-middle text-center">
                     {entry.watched_before && (
-                      <RotateCcw className="h-3.5 w-3.5 text-[#40bcf4] mx-auto select-none" />
+                      <RotateCcw className="mx-auto h-3.5 w-3.5 select-none text-indigo-300" />
                     )}
                   </td>
                   
@@ -988,7 +988,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                   <td className="align-middle text-center">
                     {entry.review ? (
                       <div className="relative group/tooltip inline-block">
-                        <MessageSquare className="h-3.5 w-3.5 text-[#9ab] hover:text-[#00e054] transition-colors mx-auto cursor-help" />
+                        <MessageSquare className="mx-auto h-3.5 w-3.5 cursor-help text-muted-foreground transition-colors hover:text-primary" />
                         <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-56 p-2 rounded bg-black/95 text-white border border-border text-[10px] leading-relaxed shadow-xl opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none z-50 text-left">
                           {entry.review}
                         </div>
@@ -1007,7 +1007,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                           e.stopPropagation();
                           onEdit(entry);
                         }}
-                        className="h-7 w-7 flex items-center justify-center rounded-full bg-black/40 text-muted-foreground hover:text-[#00e054] hover:bg-black/60 transition-colors cursor-pointer"
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-black/40 text-muted-foreground transition-colors hover:bg-black/60 hover:text-primary cursor-pointer"
                         title="Edit entry"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -1034,7 +1034,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
           ref={setLoadMoreTrigger}
           className="flex justify-center items-center py-6 w-full select-none"
         >
-          <Loader2 className="h-5 w-5 animate-spin text-[#00e054] mr-2" />
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-primary" />
           <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Loading more entries...</span>
         </div>
       )}
@@ -1087,7 +1087,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
           <div className="bg-[#1c242c] border border-border/80 max-w-md w-full rounded-lg shadow-2xl p-6 relative animate-in fade-in zoom-in-95 duration-200">
             {importing && (
               <div className="flex flex-col items-center justify-center py-6 space-y-4">
-                <Loader2 className="h-8 w-8 animate-spin text-[#00e054]" />
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
                 <p className="text-sm font-semibold text-white uppercase tracking-wider select-none">Importing diary data...</p>
                 <p className="text-xs text-muted-foreground select-none">Parsing CSV and matching with TMDB metadata...</p>
               </div>
@@ -1115,16 +1115,16 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
 
             {importResult && (
               <div>
-                <h3 className="text-base font-extrabold text-white tracking-wide uppercase mb-3 text-[#00e054] select-none">
+                <h3 className="mb-3 select-none text-base font-extrabold uppercase tracking-wide text-primary">
                   Import Complete
                 </h3>
                 <div className="space-y-2 mb-6">
                   <p className="text-sm text-white select-none">
                     Your movie diary has been successfully updated.
                   </p>
-                  <div className="grid grid-cols-2 gap-4 bg-[#14181c]/50 p-3 rounded border border-border/20 text-xs">
+                  <div className="grid grid-cols-2 gap-4 rounded border border-border/20 bg-background/50 p-3 text-xs">
                     <div className="text-center p-2 select-none">
-                      <div className="text-lg font-black text-[#00e054]">{importResult.success}</div>
+                      <div className="text-lg font-black text-primary">{importResult.success}</div>
                       <div className="text-muted-foreground uppercase font-semibold text-[9px] tracking-wider mt-1">Imported</div>
                     </div>
                     <div className="text-center p-2 border-l border-border/20 select-none">
@@ -1137,7 +1137,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                   <button
                     type="button"
                     onClick={() => setImportResult(null)}
-                    className="px-4 py-2 rounded text-xs font-bold uppercase tracking-wider text-white bg-[#00c030] hover:bg-[#00e054] active:scale-95 transition-all select-none cursor-pointer"
+                    className="cursor-pointer select-none rounded bg-primary px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary-foreground transition-all hover:brightness-105 active:scale-95"
                   >
                     Done
                   </button>

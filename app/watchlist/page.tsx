@@ -53,7 +53,7 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
   return (
     <div className="group/movie-card relative flex flex-col">
       <Link href={href} className="flex-1">
-        <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-card transition-all duration-200 group-hover/movie-card:border-[#40bcf4] group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-[#40bcf4]/10">
+        <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-card transition-all duration-200 group-hover/movie-card:border-indigo-300 group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-indigo-300/10">
           <Image
             src={posterUrl}
             alt={item.title}
@@ -65,12 +65,12 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
 
           {/* Badges */}
           {isTV ? (
-            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-[#40bcf4]/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
+            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-indigo-300/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
               <Tv className="h-2.5 w-2.5 text-white" />
               <span className="text-[10px] font-bold text-white">TV</span>
             </div>
           ) : (
-            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-[#00e054]/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
+            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-primary/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
               <Film className="h-2.5 w-2.5 text-white" />
               <span className="text-[10px] font-bold text-white">Movie</span>
             </div>
@@ -136,6 +136,10 @@ export default function WatchlistPage() {
   const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    document.title = "Watchlist - CENT";
+  }, []);
+
   const loadWatchlist = useCallback(async () => {
     setLoading(true);
     try {
@@ -153,7 +157,7 @@ export default function WatchlistPage() {
   }, [loadWatchlist]);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="cinematic-shell min-h-screen bg-background">
       <Header
         searchQuery={searchQuery}
         onSearchChange={(q) => {
@@ -162,10 +166,10 @@ export default function WatchlistPage() {
         onLogClick={() => setLogModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1200px] px-4 py-8">
+      <main className="cinematic-container py-8">
         {/* Title bar */}
-        <div className="mb-6 flex items-baseline justify-between border-b border-border pb-4">
-          <h1 className="text-xl font-black text-white tracking-widest uppercase">WATCHLIST</h1>
+        <div className="mb-6 flex items-baseline justify-between border-b border-border/70 pb-4">
+          <h1 className="text-xl font-black text-white tracking-[0.28em] uppercase">WATCHLIST</h1>
           <span className="text-xs text-muted-foreground font-semibold">
             {watchlistItems.length} {watchlistItems.length === 1 ? "ITEM" : "ITEMS"} TO WATCH
           </span>
@@ -173,8 +177,8 @@ export default function WatchlistPage() {
 
         {loading ? (
           <div className="flex h-60 items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#40bcf4]" />
-            <span className="ml-3 text-sm text-[#9ab]">Loading watchlist...</span>
+            <Loader2 className="h-6 w-6 animate-spin text-indigo-300" />
+            <span className="ml-3 text-sm text-muted-foreground">Loading watchlist...</span>
           </div>
         ) : watchlistItems.length > 0 ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
@@ -187,11 +191,11 @@ export default function WatchlistPage() {
             ))}
           </div>
         ) : (
-          <div className="flex h-60 flex-col items-center justify-center rounded-lg border border-dashed border-border p-8 text-center bg-card/10">
-            <p className="text-[#9ab] mb-4">Your watchlist is empty. Find movies or TV shows to watch later!</p>
+          <div className="flex h-60 flex-col items-center justify-center rounded-2xl border border-dashed border-border/70 p-8 text-center bg-card/10">
+            <p className="mb-4 text-muted-foreground">Your watchlist is empty. Find movies or TV shows to watch later!</p>
             <Link
               href="/"
-              className="rounded bg-[#00c030] px-6 py-2.5 font-semibold text-white hover:bg-[#00e054] active:scale-95 transition-all"
+              className="rounded-full bg-primary px-6 py-2.5 font-semibold text-primary-foreground transition-all hover:brightness-105 active:scale-95"
             >
               Discover Films
             </Link>

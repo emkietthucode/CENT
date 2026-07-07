@@ -60,7 +60,7 @@ function LogBoxStar({ rating, onRatingChange }: LogBoxStarProps) {
             {(isFull || isHalf) && (
               <svg
                 viewBox="0 0 24 24"
-                className="absolute inset-0 h-7 w-7 text-[#00e054]"
+                className="absolute inset-0 h-7 w-7 text-primary"
                 fill="currentColor"
                 style={isHalf ? { clipPath: "inset(0 50% 0 0)" } : undefined}
               >
@@ -282,16 +282,16 @@ export function MovieLogBox({
   }
 
   return (
-    <div className="rounded-lg border border-border/60 bg-[#1c2228] overflow-hidden w-full max-w-[260px]">
+    <div className="w-full max-w-[260px] overflow-hidden rounded-2xl border border-border/60 bg-card shadow-lg">
       {/* Top icon row */}
       <div className="grid grid-cols-3 divide-x divide-border/40">
         {/* Watch / Watched */}
         <button
           onClick={handleWatched}
-          className={`flex flex-col items-center gap-1 py-3 transition-colors ${watched ? "text-[#00e054]" : "text-[#678] hover:text-white"}`}
+          className={`flex flex-col items-center gap-1 py-3 transition-colors ${watched ? "text-primary" : "text-muted-foreground hover:text-white"}`}
           title={watched ? "Watched" : "Mark as watched"}
         >
-          <Eye className={`h-5 w-5 ${watched ? "fill-[#00e054]/20" : ""}`} />
+          <Eye className={`h-5 w-5 ${watched ? "fill-primary/20" : ""}`} />
           <span className="text-[10px] font-semibold uppercase tracking-wider">
             {watched ? "Watched" : "Watch"}
           </span>
@@ -300,7 +300,7 @@ export function MovieLogBox({
         {/* Like */}
         <button
           onClick={handleLike}
-          className={`flex flex-col items-center gap-1 py-3 transition-colors ${liked ? "text-red-400" : "text-[#678] hover:text-white"}`}
+          className={`flex flex-col items-center gap-1 py-3 transition-colors ${liked ? "text-red-400" : "text-muted-foreground hover:text-white"}`}
           title="Like"
         >
           <Heart className={`h-5 w-5 ${liked ? "fill-red-400" : ""}`} />
@@ -310,10 +310,10 @@ export function MovieLogBox({
         {/* Watchlist */}
         <button
           onClick={handleWatchlistToggle}
-          className={`flex flex-col items-center gap-1 py-3 transition-colors ${watchlist ? "text-[#40bcf4]" : "text-[#678] hover:text-white"}`}
+          className={`flex flex-col items-center gap-1 py-3 transition-colors ${watchlist ? "text-indigo-300" : "text-muted-foreground hover:text-white"}`}
           title="Watchlist"
         >
-          <Bookmark className={`h-5 w-5 ${watchlist ? "fill-[#40bcf4]" : ""}`} />
+          <Bookmark className={`h-5 w-5 ${watchlist ? "fill-indigo-300" : ""}`} />
           <span className="text-[10px] font-semibold uppercase tracking-wider">Watchlist</span>
         </button>
       </div>
@@ -322,11 +322,11 @@ export function MovieLogBox({
         <>
           <div className="h-px bg-border/40" />
           <div className="px-4 py-2 bg-[#161b20] flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#678]">Season</span>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Season</span>
             <select
               value={selectedSeason ?? 1}
               onChange={(e) => setSelectedSeason(Number(e.target.value))}
-              className="bg-[#2c3440] text-xs text-[#9ab] border border-border/40 rounded px-2 py-0.5 focus:outline-none focus:border-[#00e054] transition-colors cursor-pointer"
+              className="cursor-pointer rounded border border-border/40 bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors focus:border-primary focus:outline-none"
             >
               {Array.from({ length: numberOfSeasons }, (_, i) => i + 1).map((s) => {
                 const customName = customSeasonNames[String(s)];
@@ -347,7 +347,7 @@ export function MovieLogBox({
 
       {/* Star rating — absolute design to prevent any layout shift */}
       <div className="px-4 py-3 relative">
-        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-widest text-[#678]">Rate</p>
+        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">Rate</p>
         <div className="relative flex items-center justify-center h-7 w-full px-8">
           <LogBoxStar rating={rating} onRatingChange={handleRating} />
           {/* X button — absolute position at the right side */}
@@ -355,7 +355,7 @@ export function MovieLogBox({
             {rating > 0 && (
               <button
                 onClick={handleClearRating}
-                className="flex h-5 w-5 items-center justify-center rounded-full bg-[#2c3440] text-muted-foreground hover:bg-[#3a4550] hover:text-white transition-colors"
+                className="flex h-5 w-5 items-center justify-center rounded-full bg-secondary text-muted-foreground transition-colors hover:bg-secondary/80 hover:text-white"
                 title="Clear rating"
               >
                 <X className="h-3 w-3" />

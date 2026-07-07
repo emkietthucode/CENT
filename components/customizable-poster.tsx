@@ -32,7 +32,7 @@ export function CustomizablePoster({
     <>
       <div 
         onClick={() => setIsOpen(true)}
-        className="relative overflow-hidden rounded-md shadow-2xl shadow-black/85 border border-border/60 cursor-pointer group" 
+        className="group relative cursor-pointer overflow-hidden rounded-2xl border border-border/60 shadow-2xl shadow-black/85" 
         style={{ width: 200, height: 300 }}
       >
         <Image 
@@ -43,11 +43,11 @@ export function CustomizablePoster({
           priority 
           sizes="200px" 
         />
-        <div className="absolute inset-0 bg-black/65 flex flex-col items-center justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 backdrop-blur-[1px]">
-          <div className="rounded-full bg-[#00e054]/90 p-2 text-[#14181c] shadow-lg shadow-[#00e054]/20 scale-90 group-hover:scale-100 transition-transform duration-300">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/65 opacity-0 backdrop-blur-[1px] transition-opacity duration-300 group-hover:opacity-100">
+          <div className="scale-90 rounded-full bg-primary/90 p-2 text-primary-foreground shadow-lg shadow-primary/20 transition-transform duration-300 group-hover:scale-100">
             <Edit2 className="h-4 w-4 stroke-[2.5]" />
           </div>
-          <span className="text-[10px] font-black uppercase tracking-widest text-[#00e054]">
+          <span className="text-[10px] font-black uppercase tracking-widest text-primary">
             Edit Artwork
           </span>
         </div>

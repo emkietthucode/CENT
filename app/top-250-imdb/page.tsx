@@ -15,6 +15,10 @@ export default function Top250IMDBPage() {
   const [loading, setLoading] = useState(false);
   const observerTarget = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    document.title = "Top 250 IMDb - CENT";
+  }, []);
+
   const loadMore = useCallback(() => {
     if (visibleCount >= topIMDBMovies.length) return;
     setLoading(true);
@@ -51,7 +55,7 @@ export default function Top250IMDBPage() {
   const visibleMovies = topIMDBMovies.slice(0, visibleCount);
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="cinematic-shell min-h-screen bg-background">
       <Header
         searchQuery={searchQuery}
         onSearchChange={(q) => {
@@ -61,15 +65,15 @@ export default function Top250IMDBPage() {
         onLogClick={() => setLogModalOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1200px] px-4 py-8">
-        <div className="mb-8 border-b border-border pb-4 flex items-center justify-between flex-wrap gap-4">
+      <main className="cinematic-container py-8">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-border/70 pb-4">
           <div>
-            <h1 className="text-2xl font-bold text-white tracking-wide uppercase">Top 250 IMDb</h1>
+            <h1 className="text-2xl font-black text-white tracking-[0.22em] uppercase">Top 250 IMDb</h1>
             <p className="text-sm text-muted-foreground mt-1">
               The greatest movies of all time, ranked based on actual IMDb scores
             </p>
           </div>
-          <span className="text-sm font-semibold text-[#00e054] border border-[#00e054]/20 rounded-full px-4 py-1.5 bg-[#00e054]/5 select-none h-fit">
+          <span className="badge-logged select-none h-fit px-4 py-1.5 text-sm">
             {topIMDBMovies.length} MOVIES
           </span>
         </div>
@@ -79,7 +83,7 @@ export default function Top250IMDBPage() {
           {visibleMovies.map((movie, index) => (
             <div key={movie.id} className="relative">
               {/* IMDb Rank badge */}
-              <div className="absolute -left-2 -top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#1c2228] border-2 border-[#00e054]/80 text-[#00e054] font-black text-xs shadow-lg select-none leading-none">
+              <div className="absolute -left-2 -top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 border-primary/80 bg-card text-primary font-black text-xs shadow-lg select-none leading-none">
                 {index + 1}
               </div>
               <MovieCard movie={movie} />
@@ -91,7 +95,7 @@ export default function Top250IMDBPage() {
         <div ref={observerTarget} className="h-24 flex items-center justify-center mt-8">
           {loading && visibleCount < topIMDBMovies.length ? (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-[#00e054]" />
+              <Loader2 className="h-5 w-5 animate-spin text-primary" />
               <span className="text-sm">Loading more movies...</span>
             </div>
           ) : visibleCount >= topIMDBMovies.length ? (
