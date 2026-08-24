@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { searchMovies, fetchMovieDetails, getDirector, getYear, getPosterUrl } from "@/lib/tmdb";
-import { addDiaryEntry, updateDiaryEntry, deleteDiaryEntry, STATIC_USER_ID, supabase } from "@/lib/supabase";
+import { addDiaryEntry, updateDiaryEntry, deleteDiaryEntry, refreshLoggedStatusMap, STATIC_USER_ID, supabase } from "@/lib/supabase";
 import type { TMDBMovie, TMDBMovieDetail, TMDBSeason, DiaryEntry } from "@/types";
 import { DatePicker } from "@/components/date-picker";
 
@@ -130,6 +130,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
   const [liked, setLiked] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [existingLog, setExistingLog] = useState<DiaryEntry | null>(null);
 
   // State quản lý season chọn (TV series nhiều season)
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
@@ -304,33 +305,54 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     }
   }, [selectedMovie, isTV, numSeasons, editEntry]);
 
-  // Tự động tải dữ liệu cũ của Season khi user chuyển đổi season trong LogModal (chỉ ở chế độ add mới)
+  // Load the latest existing log for the selected movie/season. This makes the
+  // modal explicit about prior activity and exposes the saved state immediately.
   useEffect(() => {
-    if (selectedMovie && isTV && numSeasons > 1 && selectedSeason !== null && !editEntry) {
-      async function loadSeasonData() {
-        const { data, error } = await supabase
-          .from("diary_entries")
-          .select("*")
-          .eq("user_id", STATIC_USER_ID)
-          .eq("tmdb_id", selectedMovie.id)
-          .eq("season_number", selectedSeason)
-          .maybeSingle();
+    if (!selectedMovie || editEntry) return;
 
-        if (!error && data) {
-          // Pre-fill dữ liệu của season đã có
-          setRating(data.rating ?? 0);
-          setLiked(data.liked ?? false);
-          setReview(data.review ?? "");
-          setWatchedOn(data.watched_on ?? watchedOn);
-        } else {
-          // Reset form về trống để thêm mới season đó
-          setRating(0);
-          setLiked(false);
-          setReview("");
-        }
+    let active = true;
+    async function loadExistingLog() {
+      let query = supabase
+        .from("diary_entries")
+        .select("*")
+        .eq("user_id", STATIC_USER_ID)
+        .eq("tmdb_id", selectedMovie.id)
+        .eq("media_type", isTV ? "tv" : "movie");
+
+      if (isTV && numSeasons > 1 && selectedSeason !== null) {
+        query = query.eq("season_number", selectedSeason);
+      } else {
+        query = query.is("season_number", null);
       }
-      loadSeasonData();
+
+      const { data, error } = await query
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!active) return;
+      if (!error && data) {
+        const entry = data as DiaryEntry;
+        setExistingLog(entry);
+        setRating(entry.rating ?? 0);
+        setLiked(entry.liked ?? false);
+        setReview(entry.review ?? "");
+        setTags(entry.tags?.join(", ") ?? "");
+        setWatchedOn(entry.watched_on || formatDate(new Date()));
+        setWatchedBefore(entry.watched_before ?? false);
+      } else {
+        setExistingLog(null);
+        setRating(0);
+        setLiked(false);
+        setReview("");
+        setTags("");
+        setWatchedBefore(false);
+        setWatchedOn(formatDate(new Date()));
+      }
     }
+
+    loadExistingLog();
+    return () => { active = false; };
   }, [selectedSeason, selectedMovie, isTV, numSeasons, editEntry]);
 
   // Search debounce 350ms
@@ -350,6 +372,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     setSelectedMovie(null); setWatchedOn(formatDate(new Date()));
     setWatchedBefore(false); setReview(""); setTags("");
     setRating(0); setLiked(false); setSaving(false); setDeleting(false);
+    setExistingLog(null);
     setSelectedSeason(null);
     setCustomSeasonNames({});
     setCustomPosterPath(null);
@@ -422,6 +445,7 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     setDeleting(false);
     
     if (success) {
+      await refreshLoggedStatusMap();
       onSaved();
       handleClose();
     } else {
@@ -473,6 +497,10 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     if (editEntry?.id) {
       // Sửa entry hiện tại
       saved = await updateDiaryEntry(editEntry.id, entryData);
+    } else if (existingLog?.id) {
+      // The modal is showing the latest saved state, so Save updates that log
+      // instead of silently creating a duplicate entry.
+      saved = await updateDiaryEntry(existingLog.id, entryData);
     } else {
       // Check trùng log (Requirement 4)
       try {
@@ -507,7 +535,11 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
     }
 
     setSaving(false);
-    if (saved) { onSaved(); handleClose(); }
+    if (saved) {
+      await refreshLoggedStatusMap();
+      onSaved();
+      handleClose();
+    }
     else alert("Save failed. Please check your Supabase connection.");
   };
 
@@ -676,6 +708,15 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
                     )}
                   </div>
                 </div>
+
+                {existingLog && !editEntry && (
+                  <div className="rounded-md border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-xs text-primary">
+                    <span className="font-bold uppercase tracking-wider">Previously logged</span>
+                    <span className="ml-2 text-foreground/80">
+                      Showing your latest log from {existingLog.watched_on}.
+                    </span>
+                  </div>
+                )}
 
                 {/* Season selection & Date picker Row */}
                 <div className="flex flex-wrap items-center gap-3.5">

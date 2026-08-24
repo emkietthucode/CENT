@@ -43,12 +43,17 @@ interface TVSeasonsSectionProps {
 
 function formatAirDate(dateStr: string | null): string {
   if (!dateStr) return "TBA";
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  } catch {
-    return dateStr;
+  const parts = dateStr.trim().split("-");
+  if (parts.length === 3) {
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const m = parseInt(parts[1], 10) - 1;
+    const d = parseInt(parts[2], 10);
+    const y = parts[0];
+    if (m >= 0 && m < 12 && !isNaN(d)) {
+      return `${months[m]} ${d}, ${y}`;
+    }
   }
+  return dateStr;
 }
 
 function formatRuntime(minutes: number | null): string {

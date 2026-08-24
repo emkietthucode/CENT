@@ -55,9 +55,27 @@ export async function resolveNativePostersForList(list: TMDBMovie[]): Promise<TM
 
 // ─── Image helpers ────────────────────────────────────────────────────────────
 
-export function getPosterUrl(posterPath: string | null, size: "w185" | "w342" | "w500" | "original" = "w342"): string {
-  if (!posterPath) return "/no-poster.svg";
-  return `${TMDB_IMAGE_BASE}/${size}${posterPath}`;
+export function getPosterUrl(
+  posterPath: string | null | undefined,
+  size: "w185" | "w342" | "w500" | "original" = "w342"
+): string {
+  if (posterPath == null) return "/no-poster.svg";
+  const path = String(posterPath).trim();
+  if (!path || path === "null" || path === "undefined") return "/no-poster.svg";
+
+  // Full remote / data URL — use as-is (e.g. custom CDN, OMDb poster)
+  if (/^https?:\/\//i.test(path) || path.startsWith("data:")) {
+    return path;
+  }
+
+  // Local public asset
+  if (path.startsWith("/no-poster") || path.startsWith("/placeholder")) {
+    return path;
+  }
+
+  // TMDB relative path — ensure leading slash
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return `${TMDB_IMAGE_BASE}/${size}${normalized}`;
 }
 
 export function getBackdropUrl(backdropPath: string | null, size: "w780" | "w1280" | "original" = "w1280"): string {
@@ -80,9 +98,13 @@ async function tmdbFetch<T>(
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v);
   }
-  const res = await fetch(url.toString(), { next: { revalidate: 3600 } });
+
+  const res = await fetch(url.toString(), {
+    headers: { accept: "application/json" },
+    next: { revalidate: 3600 },
+  });
   if (!res.ok) throw new Error(`TMDB ${res.status}: ${endpoint}`);
-  return res.json();
+  return await res.json() as T;
 }
 
 // ─── Normalize TV response → TMDBMovie format ─────────────────────────────────
@@ -109,6 +131,99 @@ function normalizeTV(tv: any): TMDBMovie {
 
 function normalizeMovie(movie: any): TMDBMovie {
   return { ...movie, media_type: "movie" as const };
+}
+
+/**
+ * Helper to check if a movie has both MUSIC (10402) and DOCUMENTARY (99) tags.
+ * Music documentaries/concert films are excluded from Top IMDb lists.
+ */
+export function isMusicDocumentary(movie: any, omdbData?: any): boolean {
+  if (!movie) return false;
+
+  // Check TMDB genre_ids array
+  if (Array.isArray(movie.genre_ids)) {
+    const hasDoc = movie.genre_ids.includes(99);
+    const hasMusic = movie.genre_ids.includes(10402);
+    if (hasDoc && hasMusic) return true;
+  }
+
+  // Check TMDB genres array
+  if (Array.isArray(movie.genres)) {
+    const hasDoc = movie.genres.some(
+      (g: any) => g.id === 99 || (g.name && String(g.name).toLowerCase() === "documentary")
+    );
+    const hasMusic = movie.genres.some(
+      (g: any) => g.id === 10402 || (g.name && String(g.name).toLowerCase() === "music")
+    );
+    if (hasDoc && hasMusic) return true;
+  }
+
+  // Check OMDb Genre string
+  if (omdbData?.Genre && omdbData.Genre !== "N/A") {
+    const genres = String(omdbData.Genre)
+      .split(",")
+      .map((g: string) => g.trim().toLowerCase());
+    if (genres.includes("music") && genres.includes("documentary")) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Filter for Theatrical Feature Films:
+ * - Excludes Documentaries (genre 99 / "Documentary")
+ * - Excludes Shorts (< 40 min runtime)
+ * - Excludes non-movie types (series, episode, game)
+ */
+export function isTheatricalFeatureFilm(movie: any, omdbData?: any): boolean {
+  if (!movie) return false;
+
+  // 1. Exclude non-movie OMDb types
+  if (omdbData?.Type && omdbData.Type !== "movie") return false;
+
+  // 2. Exclude short films (< 40 minutes)
+  if (omdbData?.Runtime && omdbData.Runtime !== "N/A") {
+    const mins = parseInt(String(omdbData.Runtime), 10);
+    if (!isNaN(mins) && mins < 40) return false;
+  }
+
+  // 3. Exclude documentaries
+  if (Array.isArray(movie.genre_ids) && movie.genre_ids.includes(99)) return false;
+  if (
+    Array.isArray(movie.genres) &&
+    movie.genres.some((g: any) => g.id === 99 || (g.name && String(g.name).toLowerCase() === "documentary"))
+  ) {
+    return false;
+  }
+  if (omdbData?.Genre && omdbData.Genre !== "N/A") {
+    const genres = String(omdbData.Genre)
+      .split(",")
+      .map((g: string) => g.trim().toLowerCase());
+    if (genres.includes("documentary")) return false;
+  }
+
+  // 4. Exclude Music Documentaries / concert films
+  if (isMusicDocumentary(movie, omdbData)) return false;
+
+  return true;
+}
+
+/**
+ * Calculate Bayesian Weighted Rating (IMDb Top 250 Formula):
+ * WR = (v / (v + m)) * R + (m / (v + m)) * C
+ * v = vote count
+ * m = minimum votes threshold (1000)
+ * R = average rating (0-10)
+ * C = mean rating across the candidate pool (~7.0)
+ */
+export function calculateWeightedRating(
+  v: number,
+  R: number,
+  m: number = 1000,
+  C: number = 7.0
+): number {
+  if (v < m) return 0;
+  return (v / (v + m)) * R + (m / (v + m)) * C;
 }
 
 // ─── Internal search helpers (một ngôn ngữ) ────────────────────────────────────
@@ -158,18 +273,40 @@ export async function fetchNowPlaying(): Promise<TMDBMovie[]> {
 /** Phim Top IMDb (Top Rated từ TMDB) */
 export async function fetchTopRated(): Promise<TMDBMovie[]> {
   const data = await tmdbFetch<TMDBSearchResult>("/movie/top_rated");
-  const list = data.results.slice(0, 18).map(normalizeMovie);
+  const list = data.results
+    .map(normalizeMovie)
+    .filter((m) => !isMusicDocumentary(m))
+    .slice(0, 18);
   return resolveNativePostersForList(list);
 }
 
-/** Phim Top Rated theo năm */
+/** Phim Top Rated theo năm (lấy ứng viên để filter Theatrical Feature Films & tính Bayesian Weighted Rating) */
 export async function fetchTopRatedByYear(year: number): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<TMDBSearchResult>("/discover/movie", {
-    primary_release_year: String(year),
-    sort_by: "vote_average.desc",
-    "vote_count.gte": "20",
-  });
-  const list = data.results.slice(0, 18).map(normalizeMovie);
+  const [p1, p2, p3] = await Promise.all([
+    tmdbFetch<TMDBSearchResult>("/discover/movie", {
+      primary_release_year: String(year),
+      sort_by: "vote_average.desc",
+      "vote_count.gte": "50",
+      page: "1",
+    }).catch(() => ({ results: [] } as TMDBSearchResult)),
+    tmdbFetch<TMDBSearchResult>("/discover/movie", {
+      primary_release_year: String(year),
+      sort_by: "vote_average.desc",
+      "vote_count.gte": "50",
+      page: "2",
+    }).catch(() => ({ results: [] } as TMDBSearchResult)),
+    tmdbFetch<TMDBSearchResult>("/discover/movie", {
+      primary_release_year: String(year),
+      sort_by: "vote_average.desc",
+      "vote_count.gte": "50",
+      page: "3",
+    }).catch(() => ({ results: [] } as TMDBSearchResult)),
+  ]);
+
+  const combined = [...p1.results, ...p2.results, ...p3.results];
+  const list = combined
+    .map(normalizeMovie)
+    .filter((m) => isTheatricalFeatureFilm(m));
   return resolveNativePostersForList(list);
 }
 
@@ -384,7 +521,7 @@ export async function fetchMovieDetails(
   const endpoint = type === "tv" ? `/tv/${id}` : `/movie/${id}`;
   const raw = await tmdbFetch<any>(
     endpoint,
-    { 
+    {
       append_to_response: "credits,images,alternative_titles",
       include_image_language: "en,null,vi,ja,ko,zh,fr,es,de,it,ru,pt,th,hi,id"
     },

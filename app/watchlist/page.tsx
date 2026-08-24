@@ -52,8 +52,8 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
 
   return (
     <div className="group/movie-card relative flex flex-col">
-      <Link href={href} className="flex-1">
-        <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-card transition-all duration-200 group-hover/movie-card:border-indigo-300 group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-indigo-300/10">
+      <div className="relative aspect-[2/3] overflow-hidden rounded-md border border-transparent bg-card transition-all duration-200 group-hover/movie-card:border-indigo-300 group-hover/movie-card:shadow-lg group-hover/movie-card:shadow-indigo-300/10">
+        <Link href={href} className="absolute inset-0 z-0">
           <Image
             src={posterUrl}
             alt={item.title}
@@ -63,33 +63,6 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
             priority={false}
           />
 
-          {/* Badges */}
-          {isTV ? (
-            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-indigo-300/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
-              <Tv className="h-2.5 w-2.5 text-white" />
-              <span className="text-[10px] font-bold text-white">TV</span>
-            </div>
-          ) : (
-            <div className="absolute left-2 top-2 flex items-center gap-0.5 rounded bg-primary/85 px-1.5 py-0.5 backdrop-blur-sm select-none">
-              <Film className="h-2.5 w-2.5 text-white" />
-              <span className="text-[10px] font-bold text-white">Movie</span>
-            </div>
-          )}
-
-          {/* Delete Button (absolute corner) */}
-          <button
-            onClick={handleDelete}
-            disabled={deleting}
-            className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-muted-foreground hover:bg-red-500 hover:text-white transition-all backdrop-blur-sm shadow-md cursor-pointer opacity-0 group-hover/movie-card:opacity-100 focus:opacity-100"
-            title="Remove from watchlist"
-          >
-            {deleting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-
           {/* Hover overlay */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover/movie-card:opacity-100 transition-opacity duration-200">
             <div className="absolute bottom-0 left-0 right-0 p-3">
@@ -97,34 +70,61 @@ function WatchlistMovieCard({ item, onRemoved }: { item: WatchlistItem; onRemove
               {year && <p className="text-xs text-muted-foreground mt-0.5">{year}</p>}
             </div>
           </div>
-        </div>
+        </Link>
 
-        {/* Ratings row */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#9ab] select-none px-0.5">
-          {/* IMDb Rating */}
-          {omdbRatings?.imdb ? (
-            <span className="flex items-center gap-0.5 text-white font-semibold" title="IMDb Rating">
-              <span className="bg-[#f5c518] text-black font-extrabold px-1 py-0.2 rounded-[2px] text-[8px] leading-none tracking-tighter">IMDb</span>
-              {omdbRatings.imdb}
-            </span>
+        {/* Badges */}
+        {isTV ? (
+          <div className="absolute left-2 top-2 z-10 flex items-center gap-0.5 rounded bg-indigo-300/85 px-1.5 py-0.5 backdrop-blur-sm select-none pointer-events-none">
+            <Tv className="h-2.5 w-2.5 text-white" />
+            <span className="text-[10px] font-bold text-white">TV</span>
+          </div>
+        ) : (
+          <div className="absolute left-2 top-2 z-10 flex items-center gap-0.5 rounded bg-primary/85 px-1.5 py-0.5 backdrop-blur-sm select-none pointer-events-none">
+            <Film className="h-2.5 w-2.5 text-white" />
+            <span className="text-[10px] font-bold text-white">Movie</span>
+          </div>
+        )}
+
+        {/* Delete Button (absolute corner) */}
+        <button
+          onClick={handleDelete}
+          disabled={deleting}
+          className="absolute right-2 top-2 z-20 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-muted-foreground hover:bg-red-500 hover:text-white transition-all backdrop-blur-sm shadow-md cursor-pointer opacity-0 group-hover/movie-card:opacity-100 focus:opacity-100"
+          title="Remove from watchlist"
+        >
+          {deleting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
-            <span className="text-[10px] text-muted-foreground/60 italic">No ratings yet</span>
+            <Trash2 className="h-3.5 w-3.5" />
           )}
+        </button>
+      </div>
 
-          {/* Rotten Tomatoes */}
-          {omdbRatings?.rottenTomatoes && (
-            (() => {
-              const score = parseInt(omdbRatings.rottenTomatoes.replace("%", ""));
-              const isFresh = score >= 60;
-              return (
-                <span className="flex items-center gap-0.5 text-white font-semibold" title={`Rotten Tomatoes ${isFresh ? "Fresh" : "Rotten"}`}>
-                  <span className="text-[11px] leading-none">{isFresh ? "🍅" : "🤢"}</span>
-                  {omdbRatings.rottenTomatoes}
-                </span>
-              );
-            })()
-          )}
-        </div>
+      {/* Ratings row */}
+      <Link href={href} className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#9ab] select-none px-0.5">
+        {/* IMDb Rating */}
+        {omdbRatings?.imdb ? (
+          <span className="flex items-center gap-0.5 text-white font-semibold" title="IMDb Rating">
+            <span className="bg-[#f5c518] text-black font-extrabold px-1 py-0.5 rounded-[2px] text-[8px] leading-none tracking-tighter">IMDb</span>
+            {omdbRatings.imdb}
+          </span>
+        ) : (
+          <span className="text-[10px] text-muted-foreground/60 italic">No ratings yet</span>
+        )}
+
+        {/* Rotten Tomatoes */}
+        {omdbRatings?.rottenTomatoes && (
+          (() => {
+            const score = parseInt(omdbRatings.rottenTomatoes.replace("%", ""));
+            const isFresh = score >= 60;
+            return (
+              <span className="flex items-center gap-0.5 text-white font-semibold" title={`Rotten Tomatoes ${isFresh ? "Fresh" : "Rotten"}`}>
+                <span className="text-[11px] leading-none">{isFresh ? "🍅" : "🤢"}</span>
+                {omdbRatings.rottenTomatoes}
+              </span>
+            );
+          })()
+        )}
       </Link>
     </div>
   );

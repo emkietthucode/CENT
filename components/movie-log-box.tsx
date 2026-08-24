@@ -8,7 +8,7 @@ import {
   addDiaryEntry, 
   deleteDiaryEntry, 
   addToWatchlist, 
-  removeFromWatchlist, 
+  removeFromWatchlist, refreshLoggedStatusMap, 
   isInWatchlist 
 } from "@/lib/supabase";
 
@@ -145,11 +145,15 @@ export function MovieLogBox({
         query = query.is("season_number", null);
       }
 
-      const { data } = await query
-        .order("watched_on", { ascending: false })
+      const { data, error } = await query
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
+
+      if (error) {
+        console.error("[Diary] Failed to load logged status:", error.message);
+        return;
+      }
 
       if (data) {
         setExistingId(data.id ?? null);
@@ -217,6 +221,8 @@ export function MovieLogBox({
         } as any);
         if (result) setExistingId(result.id ?? null);
       }
+      // Làm mới cache trạng thái log để badge trên các grid cập nhật ngay
+      refreshLoggedStatusMap().catch(() => {});
     }, 600);
   }
 
@@ -236,6 +242,7 @@ export function MovieLogBox({
 
     if (existingId) {
       await deleteDiaryEntry(existingId);
+      refreshLoggedStatusMap().catch(() => {});
       setExistingId(null);
     }
   }

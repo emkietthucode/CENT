@@ -92,15 +92,78 @@ export async function updateDiaryEntry(
 }
 
 /** Kiểm tra xem phim đã được log chưa */
-export async function isMovieLogged(tmdbId: number): Promise<boolean> {
-  const { data } = await supabase
+export async function isMovieLogged(tmdbId: number, mediaType?: "movie" | "tv"): Promise<boolean> {
+  let query = supabase
     .from("diary_entries")
     .select("id")
     .eq("user_id", STATIC_USER_ID)
-    .eq("tmdb_id", tmdbId)
-    .limit(1);
+    .eq("tmdb_id", tmdbId);
 
+  if (mediaType) query = query.eq("media_type", mediaType);
+
+  const { data, error } = await query.limit(1);
+  if (error) {
+    console.error("[Supabase] isMovieLogged error:", error.message);
+    return false;
+  }
   return (data?.length ?? 0) > 0;
+}
+
+// ─── Logged-status map (for grid badges) ───────────────────────────────────────
+
+/** Trạng thái log của một phim/TV để hiển thị badge trên card */
+export interface LoggedStatus {
+  logged: boolean;
+  /** Đã đánh dấu "xem lại" ở ít nhất một entry */
+  rewatched: boolean;
+  /** Điểm cao nhất user đã chấm (0 nếu chưa chấm) */
+  rating: number;
+}
+
+/**
+ * Tải toàn bộ trạng thái log của user thành 1 Map key `${media_type}-${tmdb_id}`.
+ * Chỉ 1 query cho cả trang → dùng cho badge trên grid (home / search / …).
+ * Kết quả được cache ở module-level; gọi refreshLoggedStatusMap() để làm mới sau khi log.
+ */
+let _loggedStatusPromise: Promise<Map<string, LoggedStatus>> | null = null;
+
+async function loadLoggedStatusMap(): Promise<Map<string, LoggedStatus>> {
+  const map = new Map<string, LoggedStatus>();
+  const { data, error } = await supabase
+    .from("diary_entries")
+    .select("tmdb_id, media_type, rating, liked, watched_before")
+    .eq("user_id", STATIC_USER_ID);
+
+  if (error) {
+    console.error("[Supabase] loadLoggedStatusMap error:", error.message);
+    return map;
+  }
+
+  for (const row of data ?? []) {
+    const key = `${row.media_type ?? "movie"}-${row.tmdb_id}`;
+    const prev = map.get(key);
+    const rating = typeof row.rating === "number" ? row.rating : 0;
+    map.set(key, {
+      logged: true,
+      rewatched: !!(prev?.rewatched || row.watched_before),
+      rating: Math.max(prev?.rating ?? 0, rating),
+    });
+  }
+  return map;
+}
+
+/** Lấy Map trạng thái log (cache). */
+export function getLoggedStatusMap(): Promise<Map<string, LoggedStatus>> {
+  if (!_loggedStatusPromise) {
+    _loggedStatusPromise = loadLoggedStatusMap();
+  }
+  return _loggedStatusPromise;
+}
+
+/** Xóa cache và tải lại (gọi sau khi log/xóa entry). */
+export function refreshLoggedStatusMap(): Promise<Map<string, LoggedStatus>> {
+  _loggedStatusPromise = loadLoggedStatusMap();
+  return _loggedStatusPromise;
 }
 
 // ─── Watchlist CRUD ──────────────────────────────────────────────────────────

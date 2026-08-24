@@ -33,7 +33,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="vi" className="bg-background dark" suppressHydrationWarning>
+    <html lang="vi" className="bg-background dark" style={{ colorScheme: "dark" }} suppressHydrationWarning>
       <body className={`${spaceGrotesk.variable} ${ibmPlexMono.variable} font-sans antialiased bg-background text-foreground`} suppressHydrationWarning>
         {children}
       </body>

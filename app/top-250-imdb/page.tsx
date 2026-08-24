@@ -3,10 +3,23 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Header } from "@/components/header";
 import { MovieCard } from "@/components/movie-grid";
-import { topIMDBMovies } from "@/lib/top-imdb-data";
+import { topIMDBMovies, type TopIMDBMovie } from "@/lib/top-imdb-data";
 import { Footer } from "@/components/footer";
 import { Loader2 } from "lucide-react";
 import { LogModal } from "@/components/log-modal";
+import type { TMDBMovie } from "@/types";
+
+/** Fill in TMDBMovie fields that TopIMDBMovie omits so MovieCard is happy. */
+function toTMDBMovie(m: TopIMDBMovie): TMDBMovie {
+  return {
+    ...m,
+    original_title: m.title,
+    backdrop_path: null,
+    overview: "",
+    popularity: 0,
+    original_language: "",
+  };
+}
 
 export default function Top250IMDBPage() {
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,7 +99,7 @@ export default function Top250IMDBPage() {
               <div className="absolute -left-2 -top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 border-primary/80 bg-card text-primary font-black text-xs shadow-lg select-none leading-none">
                 {index + 1}
               </div>
-              <MovieCard movie={movie} />
+              <MovieCard movie={toTMDBMovie(movie)} />
             </div>
           ))}
         </div>
@@ -107,9 +120,7 @@ export default function Top250IMDBPage() {
       <LogModal
         open={logModalOpen}
         onOpenChange={setLogModalOpen}
-        onSaved={() => {
-          console.log("Logged entry saved successfully!");
-        }}
+        onSaved={() => {}}
       />
 
       <Footer />

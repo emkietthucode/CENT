@@ -3,14 +3,88 @@
 import { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Star, Heart, Trash2, Tv, RotateCcw, MessageSquare, ChevronDown, Pencil, Download, Upload, Loader2, Film } from "lucide-react";
-import { getPosterUrl } from "@/lib/tmdb";
+import { Star, Heart, Trash2, Tv, RotateCcw, MessageSquare, ChevronDown, Pencil, Download, Upload, Loader2, Film, Search, X } from "lucide-react";
+import { getPosterUrl, fetchMovieDetails } from "@/lib/tmdb";
 import { getOmdbData } from "@/lib/omdb";
 import { deleteDiaryEntry, updateDiaryEntry } from "@/lib/supabase";
 import { robustParseDate, formatDate } from "@/lib/utils";
 import type { DiaryEntry } from "@/types";
 
 const STAR_PATH = "M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.562.562 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z";
+
+const NO_POSTER = "/no-poster.svg";
+
+/** Safe diary poster — handles null/empty/full-URL paths and load failures */
+function DiaryPosterThumb({
+  posterPath,
+  title,
+  href,
+  tmdbId,
+  mediaType,
+  entryId,
+}: {
+  posterPath: string | null | undefined;
+  title: string;
+  href: string;
+  tmdbId?: number;
+  mediaType?: "movie" | "tv";
+  entryId?: string;
+}) {
+  const [src, setSrc] = useState(() => getPosterUrl(posterPath, "w185"));
+  const isLocal = src.startsWith("/") || src.startsWith("data:");
+  const isTmdb = src.includes("image.tmdb.org");
+
+  useEffect(() => {
+    setSrc(getPosterUrl(posterPath, "w185"));
+  }, [posterPath]);
+
+  // Recover missing posters from TMDB and optionally persist back to diary entry
+  useEffect(() => {
+    const missing =
+      !posterPath ||
+      !String(posterPath).trim() ||
+      String(posterPath).trim() === "null";
+    if (!missing || !tmdbId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const details = await fetchMovieDetails(tmdbId, mediaType === "tv" ? "tv" : "movie");
+        if (cancelled || !details?.poster_path) return;
+        setSrc(getPosterUrl(details.poster_path, "w185"));
+        if (entryId) {
+          // Best-effort fix so next load has the poster
+          updateDiaryEntry(entryId, { poster_path: details.poster_path }).catch(() => {});
+        }
+      } catch {
+        // ignore — keep placeholder
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [posterPath, tmdbId, mediaType, entryId]);
+
+  return (
+    <Link
+      href={href}
+      className="relative h-12 w-8 flex-shrink-0 overflow-hidden rounded border border-border/60 shadow transition-colors hover:border-primary bg-secondary/40"
+    >
+      <Image
+        src={src || NO_POSTER}
+        alt={title}
+        fill
+        sizes="32px"
+        className="object-cover"
+        unoptimized={isLocal || !isTmdb}
+        onError={() => {
+          if (src !== NO_POSTER) setSrc(NO_POSTER);
+        }}
+      />
+    </Link>
+  );
+}
 
 // ─── Date normalizer: handle both "DD Mon YYYY" and "YYYY-MM-DD" formats ──────
 function normalizeWatchedOn(watchedOn: string): string {
@@ -136,7 +210,6 @@ export async function importFromCSV(
 
   let successCount = 0;
   let failedCount = 0;
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
@@ -194,51 +267,46 @@ export async function importFromCSV(
       let poster_path = posterPathIdx !== -1 ? row[posterPathIdx] : null;
 
       if (isNaN(tmdb_id)) {
-        // dynamic lookup via searchMovies — truyền year vào query để TMDB lọc chính xác
+        // Lookup priority: tmdb_id (from CSV) → title+year → title only
         try {
           const { searchMovies } = await import("@/lib/tmdb");
-          const searchQuery = year ? `${title} ${year}` : title;
-          const searchResults = await searchMovies(searchQuery);
-          if (searchResults && searchResults.length > 0) {
-            // Thuật toán chọn kết quả tốt nhất:
-            // 1. Ưu tiên khớp chính xác cả tên + năm
-            // 2. Khớp gần đúng tên + đúng năm
-            // 3. Khớp tên gần nhất
-            const titleLower = title.toLowerCase();
-            let match = searchResults[0];
-            let bestScore = -1;
 
-            for (const r of searchResults) {
+          // Helper: score and pick the best TMDB match from a result set
+          const pickBestMatch = (results: any[]) => {
+            const titleLower = title.toLowerCase();
+            let match = results[0];
+            let bestScore = -1;
+            for (const r of results) {
               let score = 0;
               const rTitle = (r.title || "").toLowerCase();
               const rOrigTitle = (r.original_title || "").toLowerCase();
               const rYear = r.release_date ? parseInt(r.release_date.substring(0, 4)) : null;
-
-              // Điểm tương đồng tiêu đề
-              if (rTitle === titleLower || rOrigTitle === titleLower) {
-                score += 100; // Khớp chính xác
-              } else if (rTitle.includes(titleLower) || titleLower.includes(rTitle)) {
-                score += 50; // Khớp một phần
-              } else if (rOrigTitle.includes(titleLower) || titleLower.includes(rOrigTitle)) {
-                score += 40;
-              }
-
-              // Điểm năm
-              if (year && rYear === year) {
-                score += 80; // Đúng năm
-              } else if (year && rYear && Math.abs(rYear - year) <= 1) {
-                score += 30; // Gần đúng năm (±1)
-              }
-
-              // Điểm popularity (tiebreaker)
+              // Title similarity
+              if (rTitle === titleLower || rOrigTitle === titleLower) score += 100;
+              else if (rTitle.includes(titleLower) || titleLower.includes(rTitle)) score += 50;
+              else if (rOrigTitle.includes(titleLower) || titleLower.includes(rOrigTitle)) score += 40;
+              // Year bonus
+              if (year && rYear === year) score += 80;
+              else if (year && rYear && Math.abs(rYear - year) <= 1) score += 30;
+              // Popularity tiebreaker
               score += Math.min((r.popularity || 0) / 100, 5);
-
-              if (score > bestScore) {
-                bestScore = score;
-                match = r;
-              }
+              if (score > bestScore) { bestScore = score; match = r; }
             }
+            return match;
+          };
 
+          // Step A: search with title + year (most precise)
+          let searchResults = year
+            ? await searchMovies(`${title} ${year}`)
+            : await searchMovies(title);
+
+          // Step B: fallback to title-only if year+title returned no results
+          if ((!searchResults || searchResults.length === 0) && year) {
+            searchResults = await searchMovies(title);
+          }
+
+          if (searchResults && searchResults.length > 0) {
+            const match = pickBestMatch(searchResults);
             tmdb_id = match.id;
             media_type = match.media_type === "tv" ? "tv" : "movie";
             poster_path = match.poster_path ?? null;
@@ -455,12 +523,16 @@ interface DiarySectionProps {
 
 export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySectionProps) {
   // Filters state
+  // Ô tìm kiếm nội bộ diary — lọc theo tên phim hoặc tmdb_id (dữ liệu đã tải sẵn)
+  const [searchText, setSearchText] = useState<string>("");
   const [ratingFilter, setRatingFilter] = useState<string>("all");
   const [diaryYearFilter, setDiaryYearFilter] = useState<string>("all");
   const [decadeFilter, setDecadeFilter] = useState<string>("all");
   const [genreFilter, setGenreFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [countryFilter, setCountryFilter] = useState<string>("all");
+  // Sort: watched date (default) or personal rating top-down / bottom-up
+  const [sortBy, setSortBy] = useState<"date" | "rating">("date");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
 
   // Infinite Scroll state
@@ -470,7 +542,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   // Reset visibleCount when filters change
   useEffect(() => {
     setVisibleCount(20);
-  }, [ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortOrder]);
+  }, [searchText, ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortBy, sortOrder]);
 
   // Load more on intersection
   useEffect(() => {
@@ -535,7 +607,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   const [entriesWithOmdb, setEntriesWithOmdb] = useState<(DiaryEntry & { genres?: string[]; countries?: string[] })[]>([]);
   const [loadingOmdb, setLoadingOmdb] = useState(false);
 
-  // Fetch origin_country directly from TMDB (the ONLY accurate source)
+  // Fetch authoritative production countries directly from TMDB.
   const fetchOriginCountry = async (tmdbId: number, mediaType: string): Promise<string[]> => {
     // ISO 3166-1 alpha-2 → full country name
     const ISO_MAP: Record<string, string> = {
@@ -558,7 +630,9 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
       UY:"Uruguay",UZ:"Uzbekistan",VE:"Venezuela",VN:"Vietnam",PS:"Palestine",
     };
 
-    const cacheKey = `oc_${mediaType}_${tmdbId}`;
+    // Version the cache because the previous format merged origin_country with
+    // production_countries and can contain incorrect or incomplete values.
+    const cacheKey = `production_countries_v2_${mediaType}_${tmdbId}`;
     try {
       const stored = localStorage.getItem(cacheKey);
       if (stored) {
@@ -576,20 +650,26 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
       const res = await fetch(`https://api.themoviedb.org/3/${endpoint}/${tmdbId}?api_key=${apiKey}&language=en-US`);
       if (!res.ok) return [];
       const data = await res.json();
-      const originCodes: string[] = data.origin_country || [];
       const prodCountries: any[] = data.production_countries || [];
-      const countries = originCodes.map((code: string) => {
-        // 1st priority: match from production_countries
-        const match = prodCountries.find((pc: any) => pc.iso_3166_1 === code);
-        if (match) {
-          if (match.name === "United States of America") return "United States";
-          if (match.name === "United Kingdom") return "United Kingdom";
-          return match.name;
-        }
-        // 2nd priority: static ISO map
-        return ISO_MAP[code] || code;
-      });
-      try { localStorage.setItem(cacheKey, JSON.stringify(countries)); } catch {}
+      // Movies use production_countries as the authoritative source. Mixing in
+      // origin_country introduced unrelated fallbacks (for example Uruguay).
+      // TV does not always expose production_countries, so origin_country is a
+      // fallback only when that authoritative list is empty.
+      const sourceCountries = prodCountries.length > 0
+        ? prodCountries
+        : (data.origin_country || []).map((code: string) => ({
+            iso_3166_1: code,
+            name: ISO_MAP[code] || code,
+          }));
+      const countries = Array.from(new Set(sourceCountries.map((country: any) => {
+        if (country.name === "United States of America") return "United States";
+        return country.name || ISO_MAP[country.iso_3166_1] || country.iso_3166_1;
+      }).filter(Boolean))) as string[];
+      // Chỉ cache khi có dữ liệu thật — tránh cache [] vĩnh viễn khi response rỗng/lỗi tạm thời,
+      // vì cache [] sẽ khiến entry biến mất khỏi bộ lọc Country mãi mãi.
+      if (countries.length > 0) {
+        try { localStorage.setItem(cacheKey, JSON.stringify(countries)); } catch {}
+      }
       return countries;
     } catch {
       return [];
@@ -601,7 +681,7 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
 
     // Fast pass: populate countries from localStorage immediately (no network)
     const fastEntries = entries.map((entry) => {
-      const cacheKey = `oc_${entry.media_type}_${entry.tmdb_id}`;
+      const cacheKey = `production_countries_v2_${entry.media_type}_${entry.tmdb_id}`;
       let countries: string[] = [];
       try {
         const stored = localStorage.getItem(cacheKey);
@@ -618,25 +698,36 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
     // Full pass: fetch OMDb genres + TMDB origin_country (network)
     const fetchAllData = async () => {
       setLoadingOmdb(true);
-      const updated = await Promise.all(
-        entries.map(async (entry) => {
-          try {
-            const [omdbData, countries] = await Promise.all([
-              getOmdbData(entry.tmdb_id, entry.title, entry.year, entry.media_type, String(entry.rating * 2)),
-              fetchOriginCountry(entry.tmdb_id, entry.media_type),
-            ]);
-            if (active) {
-              const genres = omdbData?.Genre && omdbData.Genre !== "N/A"
-                ? omdbData.Genre.split(",").map((g: string) => g.trim())
-                : [];
-              return { ...entry, genres, countries };
-            }
-          } catch (err) {
-            console.error("Failed to load data for entry:", entry.title, err);
-          }
+      // Giới hạn số request đồng thời để tránh rate-limit TMDB/OMDb.
+      // Trước đây tất cả (hàng trăm) entries fire cùng lúc -> nhiều request 429/lỗi
+      // -> countries rỗng -> bộ lọc Country trông như "không hoạt động". Đây là fix gốc.
+      const CONCURRENCY = 6;
+
+      const mapEntry = async (entry: DiaryEntry) => {
+        try {
+          const [omdbData, countries] = await Promise.all([
+            getOmdbData(entry.tmdb_id, entry.title, entry.year, entry.media_type, String(entry.rating * 2)),
+            fetchOriginCountry(entry.tmdb_id, entry.media_type),
+          ]);
+          const genres = omdbData?.Genre && omdbData.Genre !== "N/A"
+            ? omdbData.Genre.split(",").map((g: string) => g.trim())
+            : [];
+          return { ...entry, genres, countries };
+        } catch (err) {
+          console.error("Failed to load data for entry:", entry.title, err);
           return { ...entry, genres: [], countries: [] };
-        })
-      );
+        }
+      };
+
+      // Chạy theo từng lô (batch) CONCURRENCY entries một lúc, giữ nguyên thứ tự.
+      const updated: (DiaryEntry & { genres?: string[]; countries?: string[] })[] = [];
+      for (let i = 0; i < entries.length; i += CONCURRENCY) {
+        if (!active) break;
+        const batch = entries.slice(i, i + CONCURRENCY);
+        const results = await Promise.all(batch.map(mapEntry));
+        updated.push(...results);
+      }
+
       if (active) {
         setEntriesWithOmdb(updated);
         setLoadingOmdb(false);
@@ -693,6 +784,16 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   const filteredEntries = useMemo(() => {
     let result = [...entriesWithOmdb];
 
+    // Tìm kiếm theo tên phim hoặc tmdb_id (dữ liệu diary đã tải sẵn — không gọi mạng)
+    const q = searchText.trim().toLowerCase();
+    if (q) {
+      result = result.filter((e) => {
+        const titleMatch = (e.title || "").toLowerCase().includes(q);
+        const idMatch = String(e.tmdb_id) === q || String(e.tmdb_id).includes(q);
+        return titleMatch || idMatch;
+      });
+    }
+
     if (ratingFilter !== "all") {
       result = result.filter((e) => e.rating === parseFloat(ratingFilter));
     }
@@ -724,15 +825,25 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
       result = result.filter((e) => e.countries && e.countries.includes(countryFilter));
     }
 
-    // Sort by watched date
+    // Sort: rating top-down, or watched date
     result.sort((a, b) => {
+      if (sortBy === "rating") {
+        const ratingDiff =
+          sortOrder === "desc" ? (b.rating || 0) - (a.rating || 0) : (a.rating || 0) - (b.rating || 0);
+        if (ratingDiff !== 0) return ratingDiff;
+        // tie-break by watched date (newest first)
+        const dateA = new Date(normalizeWatchedOn(a.watched_on)).getTime();
+        const dateB = new Date(normalizeWatchedOn(b.watched_on)).getTime();
+        return dateB - dateA;
+      }
+
       const dateA = new Date(normalizeWatchedOn(a.watched_on)).getTime();
       const dateB = new Date(normalizeWatchedOn(b.watched_on)).getTime();
       return sortOrder === "desc" ? dateB - dateA : dateA - dateB;
     });
 
     return result;
-  }, [entriesWithOmdb, ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortOrder]);
+  }, [entriesWithOmdb, searchText, ratingFilter, diaryYearFilter, decadeFilter, genreFilter, typeFilter, countryFilter, sortBy, sortOrder]);
 
   const handleDeleteClick = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -744,126 +855,165 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
 
   return (
     <div className="space-y-6">
-      {/* ── Filters Bar ── */}
+      {/* ── Filters Bar (Single Row) ── */}
       <div 
-        className="flex flex-nowrap items-center justify-between gap-4 border-b border-border/50 pb-5 overflow-x-auto select-none"
+        className="flex flex-nowrap items-center gap-2 overflow-x-auto border-b border-border/50 pb-4 select-none"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
-        {/* Left: Export / Import buttons */}
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => exportToCSV(entries)}
-            className="flex items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer"
-            title="Export diary as CSV file"
-          >
-            <Download className="h-3 w-3 text-primary" />
-            Export
-          </button>
-          <label className="flex items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer">
-            <Upload className="h-3 w-3 text-indigo-300" />
-            Import
-            <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
-          </label>
+        {/* Search Input */}
+        <div className="relative shrink-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="Search title or TMDB ID"
+            className="w-44 rounded-md border border-border/40 bg-card/80 py-1.5 pl-8 pr-7 text-[11px] font-medium text-white placeholder:text-muted-foreground/70 transition-all hover:border-border/80 focus:border-primary/60 focus:outline-none sm:w-52"
+          />
+          {searchText && (
+            <button
+              type="button"
+              onClick={() => setSearchText("")}
+              className="absolute right-1.5 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-white"
+              title="Clear search"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
 
-        {/* Right: filter dropdowns + sort */}
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Type */}
-          <div className="relative">
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">TYPE</option>
-              <option value="movie">MOVIE</option>
-              <option value="tv">TV SERIES</option>
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
+        {/* Export / Import */}
+        <button
+          onClick={() => exportToCSV(entries)}
+          className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer"
+          title="Export diary as CSV file"
+        >
+          <Download className="h-3 w-3 text-primary" />
+          Export
+        </button>
+        <label className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer">
+          <Upload className="h-3 w-3 text-indigo-300" />
+          Import
+          <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
+        </label>
 
-          {/* Rating */}
-          <div className="relative">
-            <select
-              value={ratingFilter}
-              onChange={(e) => setRatingFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">RATING</option>
-              {[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((val) => (
-                <option key={val} value={val}>{val} ★</option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-
-          {/* Diary Year */}
-          <div className="relative">
-            <select
-              value={diaryYearFilter}
-              onChange={(e) => setDiaryYearFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">YEAR</option>
-              {diaryYears.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-
-          {/* Decade */}
-          <div className="relative">
-            <select
-              value={decadeFilter}
-              onChange={(e) => setDecadeFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">DECADE</option>
-              {movieDecades.map((dec) => (
-                <option key={dec} value={dec}>{dec}s</option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-
-          {/* Genre */}
-          <div className="relative">
-            <select
-              value={genreFilter}
-              onChange={(e) => setGenreFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">GENRE</option>
-              {allGenres.map((g) => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-
-          {/* Country */}
-          <div className="relative">
-            <select
-              value={countryFilter}
-              onChange={(e) => setCountryFilter(e.target.value)}
-              className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
-            >
-              <option value="all">COUNTRY</option>
-              {allCountries.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
-          </div>
-
-          {/* Sort Toggler */}
-          <button
-            onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
-            className="flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-border/40 bg-card/80 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-muted-foreground transition-all hover:border-border/80 hover:text-white"
+        {/* Type */}
+        <div className="relative shrink-0">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
           >
-            WATCHED DATE {sortOrder === "desc" ? "▼" : "▲"}
-          </button>
+            <option value="all">TYPE</option>
+            <option value="movie">MOVIE</option>
+            <option value="tv">TV SERIES</option>
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Rating */}
+        <div className="relative shrink-0">
+          <select
+            value={ratingFilter}
+            onChange={(e) => setRatingFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="all">RATING</option>
+            {[5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5].map((val) => (
+              <option key={val} value={val}>{val} ★</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Diary Year */}
+        <div className="relative shrink-0">
+          <select
+            value={diaryYearFilter}
+            onChange={(e) => setDiaryYearFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="all">YEAR</option>
+            {diaryYears.map((y) => (
+              <option key={y} value={y}>{y}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Decade */}
+        <div className="relative shrink-0">
+          <select
+            value={decadeFilter}
+            onChange={(e) => setDecadeFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="all">DECADE</option>
+            {movieDecades.map((dec) => (
+              <option key={dec} value={dec}>{dec}s</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Genre */}
+        <div className="relative shrink-0">
+          <select
+            value={genreFilter}
+            onChange={(e) => setGenreFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="all">GENRE</option>
+            {allGenres.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Country */}
+        <div className="relative shrink-0">
+          <select
+            value={countryFilter}
+            onChange={(e) => setCountryFilter(e.target.value)}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="all">COUNTRY</option>
+            {allCountries.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
+        {/* Single Merged Sort Box */}
+        <div className="relative shrink-0">
+          <select
+            value={`${sortBy}_${sortOrder}`}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === "date_desc") {
+                setSortBy("date");
+                setSortOrder("desc");
+              } else if (val === "date_asc") {
+                setSortBy("date");
+                setSortOrder("asc");
+              } else if (val === "rating_desc") {
+                setSortBy("rating");
+                setSortOrder("desc");
+              } else if (val === "rating_asc") {
+                setSortBy("rating");
+                setSortOrder("asc");
+              }
+            }}
+            className="appearance-none rounded-md border border-border/40 bg-card/80 pl-2.5 pr-6 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white cursor-pointer focus:border-primary/60 focus:outline-none"
+          >
+            <option value="date_desc">SORT: DATE ▼</option>
+            <option value="date_asc">SORT: DATE ▲</option>
+            <option value="rating_desc">SORT: RATING ▼</option>
+            <option value="rating_asc">SORT: RATING ▲</option>
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
         </div>
       </div>
 
@@ -925,16 +1075,14 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
                   {/* Film Poster & Title */}
                   <td className="align-middle pl-4">
                     <div className="flex items-center gap-3">
-                      {/* Poster */}
-                      <Link href={href} className="relative h-12 w-8 flex-shrink-0 overflow-hidden rounded border border-border/60 shadow transition-colors hover:border-primary">
-                        <Image
-                          src={getPosterUrl(entry.poster_path, "w185")}
-                          alt={entry.title}
-                          fill
-                          sizes="32px"
-                          className="object-cover"
-                        />
-                      </Link>
+                      <DiaryPosterThumb
+                        posterPath={entry.poster_path}
+                        title={entry.title}
+                        href={href}
+                        tmdbId={entry.tmdb_id}
+                        mediaType={entry.media_type}
+                        entryId={entry.id}
+                      />
                       
                       {/* Title */}
                       <div className="min-w-0">

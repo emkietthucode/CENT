@@ -820,17 +820,6 @@ export const topIMDBMovies: TopIMDBMovie[] = [
     "release_date": "2017-10-27"
   },
   {
-    "id": 568332,
-    "title": "Taylor Swift: Reputation Stadium Tour",
-    "year": 2018,
-    "poster_path": "/u6oXUTtOuJRPdUgUuPAVVJPSKCo.jpg",
-    "imdbRating": "8.4",
-    "media_type": "movie",
-    "vote_average": 8.2,
-    "vote_count": 431,
-    "release_date": "2018-12-31"
-  },
-  {
     "id": 517814,
     "title": "Capernaum",
     "year": 2018,
@@ -2292,17 +2281,6 @@ export const topIMDBMovies: TopIMDBMovie[] = [
     "vote_average": 8.173,
     "vote_count": 871,
     "release_date": "1970-10-16"
-  },
-  {
-    "id": 1160164,
-    "title": "TAYLOR SWIFT | THE ERAS TOUR",
-    "year": 2023,
-    "poster_path": "/jf3YO8hOqGHCupsREf5qymYq1n.jpg",
-    "imdbRating": "8.0",
-    "media_type": "movie",
-    "vote_average": 8.162,
-    "vote_count": 518,
-    "release_date": "2023-10-13"
   },
   {
     "id": 81481,

@@ -116,24 +116,64 @@ WHERE table_name IN ('diary_entries', 'omdb_cache', 'watchlist')
 ORDER BY table_name, ordinal_position;
 
 
--- 5. Bảng media_customizations lưu poster, backdrop và season group tùy chỉnh
-CREATE TABLE IF NOT EXISTS media_customizations (
-  id                    UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  user_id               TEXT NOT NULL DEFAULT 'FILMFAN_01',
-  tmdb_id               INTEGER NOT NULL,
-  media_type            TEXT NOT NULL,  -- 'movie' | 'tv'
-  custom_poster_path    TEXT,
-  custom_backdrop_path  TEXT,
-  season_group_id       TEXT,           -- ID nhóm tập phim từ TMDB
-  custom_season_names   JSONB DEFAULT '{}', -- Lưu tên tự đặt cho season { "1": "Soul Society Arc" }
-  created_at            TIMESTAMPTZ DEFAULT NOW() NOT NULL,
-  UNIQUE(user_id, tmdb_id, media_type)
+-- ── Bảng follow_artists lưu danh sách theo dõi nghệ sĩ Music ───────────────
+CREATE TABLE IF NOT EXISTS follow_artists (
+  id                        UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id                   TEXT NOT NULL DEFAULT 'FILMFAN_01',
+  spotify_artist_id         TEXT NOT NULL,
+  artist_name               TEXT NOT NULL,
+  image_url                 TEXT,
+  spotify_url               TEXT,
+  genres                    TEXT[] DEFAULT '{}',
+  follower_count            INTEGER,
+  popularity                INTEGER,
+  gender                    TEXT DEFAULT 'unknown', -- 'male' | 'female' | 'mix' | 'unknown'
+  country                   TEXT DEFAULT 'VN',
+  status                    TEXT DEFAULT 'to_do',   -- 'to_do' | 'in_progress' | 'done'
+
+  -- Tracked progress (From album.csv: Single/Album/EP, Last Updated Name, Last Updated)
+  tracked_release_id        UUID,
+  tracked_release_title     TEXT,
+  tracked_release_type      TEXT, -- 'single' | 'ep' | 'album'
+  tracked_release_year      INTEGER,
+  tracked_at                TIMESTAMPTZ,
+
+  -- Latest release auto-fetched from Spotify (From album.csv: Single/Album/EP 2, Latest Single/Album/EP)
+  latest_release_title      TEXT,
+  latest_release_type       TEXT, -- 'single' | 'ep' | 'album'
+  latest_release_year       INTEGER,
+  latest_release_date       TEXT,
+  latest_release_checked_at TIMESTAMPTZ,
+
+  created_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  updated_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  UNIQUE(user_id, spotify_artist_id)
 );
 
--- RLS cho media_customizations
-ALTER TABLE media_customizations ENABLE ROW LEVEL SECURITY;
+-- RLS cho follow_artists
+ALTER TABLE follow_artists ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all operations for follow_artists" ON follow_artists FOR ALL USING (true) WITH CHECK (true);
 
-CREATE POLICY "Allow all operations for media_customizations"
-  ON media_customizations FOR ALL
-  USING (true) WITH CHECK (true);
+-- ── Bảng artist_releases lưu đĩa nhạc đã kiểm chéo ─────────────────────────
+CREATE TABLE IF NOT EXISTS artist_releases (
+  id                        UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  artist_id                 UUID REFERENCES follow_artists(id) ON DELETE CASCADE,
+  spotify_artist_id         TEXT NOT NULL,
+  spotify_album_id          TEXT,
+  title                     TEXT NOT NULL,
+  type                      TEXT NOT NULL, -- 'single' | 'ep' | 'album' | 'other'
+  year                      INTEGER NOT NULL,
+  release_date              TEXT,
+  cover_url                 TEXT,
+  total_tracks              INTEGER DEFAULT 1,
+  sources_verified          TEXT[] DEFAULT '{}',
+  cross_check_notes         TEXT,
+  created_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  UNIQUE(artist_id, title, type, year)
+);
+
+-- RLS cho artist_releases
+ALTER TABLE artist_releases ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Allow all operations for artist_releases" ON artist_releases FOR ALL USING (true) WITH CHECK (true);
+
 

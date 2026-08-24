@@ -15,16 +15,20 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
     <header className="sticky top-0 z-50 w-full border-b border-border/70 bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/75">
       <div className="cinematic-container flex h-16 items-center justify-between">
         {/* Logo */}
-        <Link href="/" className="group flex items-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo.svg"
-            alt="CEnt"
-            className="h-full w-full max-w-none transition-transform duration-300 group-hover:scale-[1.02] md:h-[60px]"
-          />
-        </Link>
+        <div className="flex items-center">
+          <Link href="/" className="group flex items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo.svg"
+              alt="CEnt"
+              width={120}
+              height={60}
+              className="h-10 w-auto max-w-none transition-transform duration-300 group-hover:scale-[1.02] md:h-[60px]"
+            />
+          </Link>
+        </div>
 
-        {/* Center Navigation */}
+        {/* Center Navigation (Film specific) */}
         <div className="hidden items-center gap-1 md:flex">
           {/* Static Account Indicator */}
           <div className="flex items-center gap-2 rounded-full border border-border/70 bg-card/70 px-3 py-1.5 text-sm text-muted-foreground select-none shadow-inner backdrop-blur-sm">
@@ -36,12 +40,6 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
 
           {/* Navigation Links */}
           <nav className="flex items-center gap-4 pl-4">
-            <Link
-              href="/"
-              className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"
-            >
-              Films
-            </Link>
             <Link
               href="/tv-series"
               className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"

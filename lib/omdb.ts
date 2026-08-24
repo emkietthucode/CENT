@@ -28,6 +28,48 @@ export function parseOMDBRatings(data: any): OMDBRatings {
 }
 
 /**
+ * Score display priority: IMDb → Rotten Tomatoes → TMDB (→ Metacritic last).
+ * Use this when deciding which scores to show and in which order.
+ */
+export type ScoreSource = "imdb" | "tomato" | "tmdb" | "metacritic";
+
+export interface OrderedScore {
+  source: ScoreSource;
+  value: string;
+  label: string;
+}
+
+export function getOrderedScores(opts: {
+  imdb?: string | null;
+  rottenTomatoes?: string | null;
+  tmdb?: string | number | null;
+  metacritic?: string | null;
+}): OrderedScore[] {
+  const out: OrderedScore[] = [];
+
+  if (opts.imdb && opts.imdb !== "N/A") {
+    out.push({ source: "imdb", value: String(opts.imdb), label: "IMDb" });
+  }
+  if (opts.rottenTomatoes && opts.rottenTomatoes !== "N/A") {
+    out.push({ source: "tomato", value: String(opts.rottenTomatoes), label: "RT" });
+  }
+  if (opts.tmdb != null && opts.tmdb !== "" && opts.tmdb !== "N/A") {
+    const t =
+      typeof opts.tmdb === "number"
+        ? opts.tmdb.toFixed(1)
+        : String(opts.tmdb);
+    if (t && t !== "0.0") {
+      out.push({ source: "tmdb", value: t, label: "TMDB" });
+    }
+  }
+  if (opts.metacritic && opts.metacritic !== "N/A") {
+    out.push({ source: "metacritic", value: String(opts.metacritic), label: "Metascore" });
+  }
+
+  return out;
+}
+
+/**
  * Fetch OMDB data via Next.js API Route (/api/omdb) with localStorage fallback.
  */
 export async function getOmdbData(

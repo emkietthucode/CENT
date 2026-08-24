@@ -11,12 +11,12 @@ import {
   getBackdropUrl,
   formatCount,
 } from "@/lib/tmdb";
-import { parseOMDBRatings } from "@/lib/omdb";
 import { MovieLogBox } from "@/components/movie-log-box";
 import { getMediaCustomization } from "@/lib/supabase";
 import { CustomizablePoster } from "@/components/customizable-poster";
 import { DetailHeader } from "@/components/detail-header";
 import { Footer } from "@/components/footer";
+import { fetchFilmRatingsServer } from "@/lib/ratings-server";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -35,25 +35,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return {
       title: "Movie",
     };
-  }
-}
-
-// ─── Fetch OMDb server-side (direct, no client API route) ────────────────────
-async function fetchOmdbServer(
-  title: string,
-  year: number | null,
-  mediaType: "movie" | "tv"
-): Promise<any> {
-  try {
-    const typeParam = mediaType === "tv" ? "series" : "movie";
-    const yearParam = year ? `&y=${year}` : "";
-    const url = `https://www.omdbapi.com/?apikey=7d5469f2&t=${encodeURIComponent(title)}${yearParam}&type=${typeParam}`;
-    const res = await fetch(url, { next: { revalidate: 86400 } }); // cache 24h
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.Response === "True" ? data : null;
-  } catch {
-    return null;
   }
 }
 
@@ -102,9 +83,14 @@ export default async function MovieDetailPage({ params }: PageProps) {
       ? `${Math.floor(movie.runtime / 60)}h ${movie.runtime % 60}m`
       : null;
 
-  // ── OMDb Ratings (server-side fetch) ──
-  const omdbData = await fetchOmdbServer(movie.title, year, "movie");
-  const omdbRatings = parseOMDBRatings(omdbData);
+  // ── Ratings: same pipeline as /film grid (cache → OMDb → OPhim → scraper) ──
+  const { omdbData, ratings: omdbRatings } = await fetchFilmRatingsServer({
+    tmdbId: tmdbIdNum,
+    title: movie.title,
+    year,
+    mediaType: "movie",
+    tmdbRating: movie.vote_average?.toFixed(1) || "7.5",
+  });
 
   return (
     <div className="cinematic-shell min-h-screen bg-background">
@@ -205,62 +191,89 @@ export default async function MovieDetailPage({ params }: PageProps) {
 
             </div>
 
-            {/* ── Ratings row: TMDB + IMDb + RT + Meta ── */}
-            <div className="mt-5 flex flex-wrap gap-3">
-              {/* TMDB */}
-              <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
-                <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">TMDB</span>
-                <div className="my-1 flex items-baseline gap-0.5">
-                  <span className="text-[11px] text-primary"></span>
-                  <span className="text-base font-black text-white leading-none">{movie.vote_average?.toFixed(1)}</span>
-                  <span className="text-[9px] text-muted-foreground"></span>
-                </div>
-                <span className="text-[9px] text-muted-foreground text-center">{formatCount(movie.vote_count)}</span>
-              </div>
-
-              {/* IMDb */}
+            {/* ── Ratings row: Sleek Card Blocks ── */}
+            <div className="mt-6 flex flex-wrap items-stretch gap-3 select-none">
+              {/* 1. IMDb */}
               {omdbRatings.imdb && (
-                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">IMDb</span>
-                  <div className="my-1 flex items-baseline gap-0.5">
-                    <span className="text-[11px] text-[#f4c95d]"></span>
-                    <span className="text-base font-black text-white leading-none">{omdbRatings.imdb}</span>
-                    <span className="text-[9px] text-muted-foreground"></span>
+                <div className="flex min-w-[96px] flex-col justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2.5 shadow-md backdrop-blur-md transition-all duration-300 hover:border-[#f4c95d]/50 hover:shadow-[#f4c95d]/5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-[#f4c95d]/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#f4c95d] border border-[#f4c95d]/30">
+                      IMDb
+                    </span>
+                    <span className="text-[10px] text-[#f4c95d]">★</span>
+                  </div>
+                  <div className="my-1.5 flex items-baseline gap-1">
+                    <span className="text-xl font-black text-white leading-none tracking-tight">{omdbRatings.imdb}</span>
+                    <span className="text-[10px] font-semibold text-muted-foreground/60">/10</span>
                   </div>
                   {omdbData?.imdbVotes && omdbData.imdbVotes !== "N/A" ? (
-                    <span className="text-[9px] text-muted-foreground text-center">{omdbData.imdbVotes.replace(/,/g, ",")}</span>
-                  ) : <span className="text-[9px] text-transparent">-</span>}
+                    <span className="text-[10px] font-medium text-muted-foreground/70 leading-none">
+                      {String(omdbData.imdbVotes).replace(/,/g, ",")} votes
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-transparent leading-none">-</span>
+                  )}
                 </div>
               )}
 
-              {/* Rotten Tomatoes */}
+              {/* 2. Rotten Tomatoes */}
               {omdbRatings.rottenTomatoes && (
-                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
-                  <span className="text-[9px] font-bold uppercase tracking-widest whitespace-nowrap text-muted-foreground">Rotten Tom.</span>
-                  <div className="my-1 flex items-center gap-1">
-                    <span className="text-sm leading-none">{parseInt(omdbRatings.rottenTomatoes) >= 60 ? "🍅" : "🤢"}</span>
-                    <span className="text-base font-black text-white leading-none">{omdbRatings.rottenTomatoes}</span>
+                <div className="flex min-w-[96px] flex-col justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2.5 shadow-md backdrop-blur-md transition-all duration-300 hover:border-red-500/40 hover:shadow-red-500/5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-red-400 border border-red-500/30">
+                      Rotten
+                    </span>
+                    <span className="text-xs leading-none">
+                      {parseInt(omdbRatings.rottenTomatoes, 10) >= 60 ? "🍅" : "🤢"}
+                    </span>
                   </div>
-                  <span className="text-[9px] text-transparent">-</span>
+                  <div className="my-1.5 flex items-baseline gap-0.5">
+                    <span className="text-xl font-black text-white leading-none tracking-tight">{omdbRatings.rottenTomatoes}</span>
+                  </div>
+                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-none">Tomatometer</span>
                 </div>
               )}
 
-              {/* Metacritic */}
-              {omdbRatings.metacritic && (
-                <div className="flex min-w-[72px] flex-col items-center justify-between rounded-md border border-border/50 bg-card px-3 py-2.5">
-                  <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground">Metacritic</span>
-                  <span
-                    className={`my-1 flex h-8 w-10 items-center justify-center rounded font-black text-sm text-white ${
-                      parseInt(omdbRatings.metacritic) >= 61
-                        ? "bg-emerald-600"
-                        : parseInt(omdbRatings.metacritic) >= 40
-                        ? "bg-amber-400 text-black"
-                        : "bg-red-500"
-                    }`}
-                  >
-                    {omdbRatings.metacritic}
+              {/* 3. TMDB */}
+              <div className="flex min-w-[96px] flex-col justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2.5 shadow-md backdrop-blur-md transition-all duration-300 hover:border-sky-400/40 hover:shadow-sky-400/5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-sky-400 border border-sky-500/30">
+                    TMDB
                   </span>
-                  <span className="text-[9px] text-transparent">-</span>
+                  <span className="text-[10px] text-sky-400">★</span>
+                </div>
+                <div className="my-1.5 flex items-baseline gap-1">
+                  <span className="text-xl font-black text-white leading-none tracking-tight">{movie.vote_average?.toFixed(1)}</span>
+                  <span className="text-[10px] font-semibold text-muted-foreground/60">/10</span>
+                </div>
+                <span className="text-[10px] font-medium text-muted-foreground/70 leading-none">
+                  {formatCount(movie.vote_count)} votes
+                </span>
+              </div>
+
+              {/* 4. Metacritic */}
+              {omdbRatings.metacritic && (
+                <div className="flex min-w-[96px] flex-col justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2.5 shadow-md backdrop-blur-md transition-all duration-300 hover:border-emerald-500/40 hover:shadow-emerald-500/5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-400 border border-emerald-500/30">
+                      Metacritic
+                    </span>
+                  </div>
+                  <div className="my-1.5 flex items-center gap-2">
+                    <span
+                      className={`flex h-6 min-w-[28px] items-center justify-center rounded px-1.5 font-black text-xs text-white ${
+                        parseInt(omdbRatings.metacritic, 10) >= 61
+                          ? "bg-emerald-600"
+                          : parseInt(omdbRatings.metacritic, 10) >= 40
+                          ? "bg-amber-400 text-black"
+                          : "bg-red-500"
+                      }`}
+                    >
+                      {omdbRatings.metacritic}
+                    </span>
+                    <span className="text-[10px] font-semibold text-muted-foreground/60">/100</span>
+                  </div>
+                  <span className="text-[10px] font-medium text-muted-foreground/70 leading-none">Metascore</span>
                 </div>
               )}
             </div>

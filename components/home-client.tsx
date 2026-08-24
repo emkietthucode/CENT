@@ -6,20 +6,39 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { MovieGrid, MovieCard } from "@/components/movie-grid";
 import { LogModal } from "@/components/log-modal";
-import { searchMovies, fetchTrending, fetchTopRatedByYear, fetchLatestByCountry } from "@/lib/tmdb";
-import { topIMDBMovies } from "@/lib/top-imdb-data";
+import { searchMovies, fetchTrending, fetchTopRatedByYear, fetchLatestByCountry, isMusicDocumentary, isTheatricalFeatureFilm, calculateWeightedRating } from "@/lib/tmdb";
+import { topIMDBMovies, type TopIMDBMovie } from "@/lib/top-imdb-data";
 import { getOmdbData } from "@/lib/omdb";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import type { TMDBMovie } from "@/types";
+
+/** Fill in TMDBMovie fields that TopIMDBMovie omits so MovieCard is happy. */
+function toTMDBMovie(m: TopIMDBMovie): TMDBMovie {
+  return {
+    ...m,
+    original_title: m.title,
+    backdrop_path: null,
+    overview: "",
+    popularity: 0,
+    original_language: "",
+  };
+}
+
+/** Parse IMDb votes string (e.g. "1,234,567") to a number */
+function parseImdbVotes(votesStr?: string | null): number {
+  if (!votesStr || votesStr === "N/A") return 0;
+  const num = parseInt(String(votesStr).replace(/,/g, "").trim(), 10);
+  return isNaN(num) ? 0 : num;
+}
 
 interface HomeClientProps {
   initialTrending: TMDBMovie[];
   initialNowPlaying: TMDBMovie[];
   initialTopRated: TMDBMovie[];
-  initialLatestVietnam: TMDBMovie[];
+  initialLatestUSA: TMDBMovie[];
 }
 
-export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated, initialLatestVietnam }: HomeClientProps) {
+export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated, initialLatestUSA }: HomeClientProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [logModalOpen, setLogModalOpen] = useState(false);
 
@@ -35,14 +54,15 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
   // Now Playing state
   const [nowPlayingWindow, setNowPlayingWindow] = useState<"day" | "week">("week");
 
-  // Top Rated state
-  const [topRatedYear, setTopRatedYear] = useState<"all" | 2026>("all");
-  const [topRatedMovies, setTopRatedMovies] = useState<TMDBMovie[]>(topIMDBMovies as any);
+  // Top Rated state — nearest 5 calendar years (fixed base avoids SSR/client year drift)
+  const topImdbYears = [2026, 2025, 2024, 2023, 2022];
+  const [topRatedYear, setTopRatedYear] = useState<"all" | number>("all");
+  const [topRatedMovies, setTopRatedMovies] = useState<TMDBMovie[]>(topIMDBMovies.map(toTMDBMovie));
   const [loadingTopRated, setLoadingTopRated] = useState(false);
 
   // Latest by Country state
-  const [latestCountry, setLatestCountry] = useState<"vietnam" | "usa" | "korea" | "japan">("vietnam");
-  const [latestMovies, setLatestMovies] = useState<TMDBMovie[]>(initialLatestVietnam);
+  const [latestCountry, setLatestCountry] = useState<"usa" | "vietnam" | "korea" | "japan">("usa");
+  const [latestMovies, setLatestMovies] = useState<TMDBMovie[]>(initialLatestUSA);
   const [loadingLatest, setLoadingLatest] = useState(false);
 
   const carouselTrendingRef = useRef<HTMLDivElement>(null);
@@ -85,7 +105,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
   // ── Load Top Rated Data khi Filter theo năm thay đổi ────────────────────────
   useEffect(() => {
     if (topRatedYear === "all") {
-      setTopRatedMovies(topIMDBMovies as any);
+      setTopRatedMovies(topIMDBMovies.map(toTMDBMovie));
       return;
     }
 
@@ -93,21 +113,46 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
       setLoadingTopRated(true);
       try {
         const fetched = await fetchTopRatedByYear(topRatedYear);
-        
-        // Cần lấy điểm IMDb thực tế cho các phim 2026 này và sắp xếp theo điểm IMDb đó!
+
+        // Fetch real IMDb scores and vote counts for the selected year
         const withImdb = await Promise.all(
           fetched.map(async (m) => {
             const y = m.release_date ? parseInt(m.release_date.substring(0, 4)) : null;
             const data = await getOmdbData(m.id, m.title, y, "movie", String(m.vote_average));
-            const ratingStr = data && data.imdbRating && data.imdbRating !== "N/A" ? data.imdbRating : String(m.vote_average);
+            const ratingStr =
+              data && data.imdbRating && data.imdbRating !== "N/A"
+                ? data.imdbRating
+                : String(m.vote_average);
             const rating = parseFloat(ratingStr) || 7.5;
-            return { ...m, imdbRating: rating };
+            const votes = parseImdbVotes(data?.imdbVotes);
+            return { ...m, imdbRating: rating, imdbVotes: votes, _omdbData: data };
           })
         );
-        
-        // Sắp xếp các phim 2026 theo điểm IMDb thực tế giảm dần
-        const sorted = withImdb.sort((a, b) => b.imdbRating - a.imdbRating);
-        setTopRatedMovies(sorted);
+
+        // Filter:
+        // 1. Must be a Theatrical Feature Film (excludes documentaries, shorts < 40m, non-movies)
+        // 2. Must have >= 1000 votes on IMDb (or TMDB vote count fallback)
+        const candidates = withImdb.filter((m) => {
+          if (!isTheatricalFeatureFilm(m, m._omdbData)) return false;
+          const voteCount = m.imdbVotes || m.vote_count || 0;
+          return voteCount >= 1000;
+        });
+
+        // Compute mean rating C across candidate pool
+        const sumRatings = candidates.reduce((acc, m) => acc + m.imdbRating, 0);
+        const C = candidates.length > 0 ? sumRatings / candidates.length : 7.0;
+
+        // Compute Bayesian Weighted Rating (IMDb Top 250 Formula):
+        // WR = (v / (v + m)) * R + (m / (v + m)) * C
+        const weightedCandidates = candidates.map((m) => {
+          const voteCount = m.imdbVotes || m.vote_count || 0;
+          const wr = calculateWeightedRating(voteCount, m.imdbRating, 1000, C);
+          return { ...m, weightedRating: wr };
+        });
+
+        // Sort strictly by Bayesian Weighted Rating descending
+        const sorted = weightedCandidates.sort((a, b) => b.weightedRating - a.weightedRating);
+        setTopRatedMovies(sorted.slice(0, 18));
       } catch (err) {
         console.error("Failed to load top rated by year:", err);
       } finally {
@@ -119,7 +164,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
 
   // ── Load Latest Movies by Country ──────────────────────────────────────────
   useEffect(() => {
-    if (latestCountry === "vietnam" && latestMovies === initialLatestVietnam) return;
+    if (latestCountry === "usa" && latestMovies === initialLatestUSA) return;
 
     const loadLatest = async () => {
       setLoadingLatest(true);
@@ -133,7 +178,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
       }
     };
     loadLatest();
-  }, [latestCountry, initialLatestVietnam]);
+  }, [latestCountry, initialLatestUSA]);
 
   // ── Realtime Search (TMDB) ─────────────────────────────────────────────────
   useEffect(() => {
@@ -304,13 +349,6 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     msOverflowStyle: "none",
                   }}
                 >
-                  {/* CSS ẩn thanh cuộn (cho webkit) */}
-                  <style jsx global>{`
-                    div::-webkit-scrollbar {
-                      display: none !important;
-                    }
-                  `}</style>
-
                   {topTrending.map((movie) => (
                     <div
                       key={`trending-${movie.media_type ?? "movie"}-${movie.id}`}
@@ -407,11 +445,11 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     Top IMDb
                   </h2>
 
-                  {/* Capsules Toggles: All Time / 2026 */}
-                  <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
+                  {/* Capsules: All Time + nearest 5 years (e.g. 2026…2022) */}
+                  <div className="flex flex-wrap items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                     <button
                       onClick={() => setTopRatedYear("all")}
-                      className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
+                      className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === "all"
                           ? "bg-primary/15 text-primary font-extrabold shadow"
                           : "text-muted-foreground hover:text-white"
@@ -419,16 +457,19 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     >
                       All Time
                     </button>
-                    <button
-                      onClick={() => setTopRatedYear(2026)}
-                      className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
-                        topRatedYear === 2026
-                          ? "bg-primary/15 text-primary font-extrabold shadow"
-                          : "text-muted-foreground hover:text-white"
-                      }`}
-                    >
-                      2026
-                    </button>
+                    {topImdbYears.map((year) => (
+                      <button
+                        key={year}
+                        onClick={() => setTopRatedYear(year)}
+                        className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
+                          topRatedYear === year
+                            ? "bg-primary/15 text-primary font-extrabold shadow"
+                            : "text-muted-foreground hover:text-white"
+                        }`}
+                      >
+                        {year}
+                      </button>
+                    ))}
                   </div>
 
                   {loadingTopRated && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
@@ -493,18 +534,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                   Latest by Country
                 </h2>
 
-                {/* Capsules Toggles: Vietnam / USA / Korea / Japan */}
+                {/* Capsules Toggles: USA / Vietnam / Korea / Japan */}
                 <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
-                  <button
-                    onClick={() => setLatestCountry("vietnam")}
-                    className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
-                      latestCountry === "vietnam"
-                        ? "bg-primary/15 text-primary font-extrabold shadow"
-                        : "text-muted-foreground hover:text-white"
-                    }`}
-                  >
-                    Vietnam
-                  </button>
                   <button
                     onClick={() => setLatestCountry("usa")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
@@ -514,6 +545,16 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     }`}
                   >
                     USA
+                  </button>
+                  <button
+                    onClick={() => setLatestCountry("vietnam")}
+                    className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
+                      latestCountry === "vietnam"
+                        ? "bg-primary/15 text-primary font-extrabold shadow"
+                        : "text-muted-foreground hover:text-white"
+                    }`}
+                  >
+                    Vietnam
                   </button>
                   <button
                     onClick={() => setLatestCountry("korea")}
@@ -592,9 +633,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
       <LogModal
         open={logModalOpen}
         onOpenChange={setLogModalOpen}
-        onSaved={() => {
-          console.log("Logged entry saved successfully!");
-        }}
+        onSaved={() => {}}
       />
 
       <Footer />

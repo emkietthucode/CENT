@@ -10,7 +10,7 @@ export function Footer() {
       <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-accent via-primary to-indigo-400" />
 
       <div className="cinematic-container py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+        <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-6">
           {/* Logo & Description Column */}
           <div className="md:col-span-2 space-y-4">
             <Link href="/" className="inline-flex items-center gap-2 group">
@@ -27,7 +27,7 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-sm max-w-sm leading-relaxed text-muted-foreground/80">
-              Your personal cinematic dashboard. Track, review, and customize your movie and TV series journey with rich data integration and artwork customization.
+              Your personal entertainment dashboard. Track films, TV, music, and the stories that shape your watch-and-listen journey.
             </p>
           </div>
 
@@ -58,6 +58,23 @@ export function Footer() {
               <li>
                 <Link href="/top-250-imdb" className="hover:text-white transition-colors duration-200">
                   IMDb Top 250
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Music & Tools Column */}
+          <div className="space-y-4">
+            <h4 className="text-xs font-black uppercase tracking-[0.28em] text-white">Explore</h4>
+            <ul className="space-y-2.5 text-sm">
+              <li>
+                <Link href="/music" className="transition-colors duration-200 hover:text-white">
+                  Music Library
+                </Link>
+              </li>
+              <li>
+                <Link href="/tools" className="transition-colors duration-200 hover:text-white">
+                  Tools & Mapper
                 </Link>
               </li>
             </ul>
@@ -96,9 +113,9 @@ export function Footer() {
         {/* Bottom Section */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/40 pt-8 text-xs md:flex-row">
           <div className="flex items-center gap-1 select-none">
-            <span>© {new Date().getFullYear()} CEnt. Made with</span>
+            <span>© 2026 CEnt. Made with</span>
             <Heart className="h-3.5 w-3.5 fill-red-400 text-red-400 animate-pulse" />
-            <span>for film lovers.</span>
+            <span>for entertainment lovers.</span>
           </div>
 
           <div className="flex items-center gap-6">

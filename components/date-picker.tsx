@@ -15,6 +15,9 @@ interface DatePickerProps {
 }
 
 function parseDisplayDate(dateStr: string): Date {
+  if (!dateStr || !dateStr.trim()) {
+    return new Date(2026, 0, 1);
+  }
   const parts = dateStr.trim().split(/\s+/);
   if (parts.length === 3) {
     const d = parseInt(parts[0], 10);
@@ -25,7 +28,7 @@ function parseDisplayDate(dateStr: string): Date {
     }
   }
   const parsed = new Date(dateStr);
-  return isNaN(parsed.getTime()) ? new Date() : parsed;
+  return isNaN(parsed.getTime()) ? new Date(2026, 0, 1) : parsed;
 }
 
 function formatDisplayDate(date: Date): string {

@@ -10,11 +10,11 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   // Fetch all lists in parallel
-  const [trending, nowPlaying, topRated, latestVietnam] = await Promise.all([
+  const [trending, nowPlaying, topRated, latestUSA] = await Promise.all([
     fetchTrending().catch(() => []),
     fetchNowPlaying().catch(() => []),
     fetchTopRated().catch(() => []),
-    fetchLatestByCountry("vietnam").catch(() => []),
+    fetchLatestByCountry("usa").catch(() => []),
   ]);
 
   return (
@@ -22,7 +22,7 @@ export default async function HomePage() {
       initialTrending={trending}
       initialNowPlaying={nowPlaying}
       initialTopRated={topRated}
-      initialLatestVietnam={latestVietnam}
+      initialLatestUSA={latestUSA}
     />
   );
 }

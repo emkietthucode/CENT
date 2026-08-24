@@ -572,9 +572,7 @@ export function TVSeriesClient({
       <LogModal
         open={logModalOpen}
         onOpenChange={setLogModalOpen}
-        onSaved={() => {
-          console.log("Logged entry saved successfully!");
-        }}
+        onSaved={() => {}}
       />
 
       <Footer />

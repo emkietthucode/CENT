@@ -1,0 +1,13 @@
+{
+  "version": 1.1,
+  "atDirectives": [
+    {
+      "name": "@custom-variant",
+      "description": "Tailwind CSS custom variant"
+    },
+    {
+      "name": "@theme",
+      "description": "Tailwind CSS theme token block"
+    }
+  ]
+}
