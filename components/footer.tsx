@@ -131,7 +131,7 @@ export function Footer() {
             <span className="text-border/40">|</span>
             <div className="flex items-center gap-1 text-[10px] uppercase font-bold tracking-wider text-muted-foreground/50">
               <Film className="h-3 w-3" />
-              <span>Version 0.3</span>
+              <span>Version 0.4</span>
             </div>
           </div>
         </div>

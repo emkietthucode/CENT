@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   follower_count            INTEGER,
   popularity                INTEGER,
   gender                    TEXT DEFAULT 'unknown', -- 'male' | 'female' | 'mix' | 'unknown'
-  country                   TEXT DEFAULT 'VN',
+  country                   TEXT DEFAULT 'VPOP', -- Artist type: KPOP | USUK | VPOP | RAP | JPOP
   status                    TEXT DEFAULT 'to_do',   -- 'to_do' | 'in_progress' | 'done'
 
   -- Tracked progress (From album.csv: Single/Album/EP, Last Updated Name, Last Updated)
@@ -152,28 +152,54 @@ CREATE TABLE IF NOT EXISTS follow_artists (
 
 -- RLS cho follow_artists
 ALTER TABLE follow_artists ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all operations for follow_artists" ON follow_artists;
 CREATE POLICY "Allow all operations for follow_artists" ON follow_artists FOR ALL USING (true) WITH CHECK (true);
 
--- ── Bảng artist_releases lưu đĩa nhạc đã kiểm chéo ─────────────────────────
+-- Reuse legacy country as the user-managed artist type.
+ALTER TABLE follow_artists ALTER COLUMN country SET DEFAULT 'VPOP';
+UPDATE follow_artists
+SET country = CASE UPPER(COALESCE(country, ''))
+  WHEN 'KR' THEN 'KPOP'
+  WHEN 'KOREA' THEN 'KPOP'
+  WHEN 'JP' THEN 'JPOP'
+  WHEN 'JAPAN' THEN 'JPOP'
+  WHEN 'US' THEN 'USUK'
+  WHEN 'UK' THEN 'USUK'
+  WHEN 'USA' THEN 'USUK'
+  WHEN 'KPOP' THEN 'KPOP'
+  WHEN 'USUK' THEN 'USUK'
+  WHEN 'RAP' THEN 'RAP'
+  WHEN 'JPOP' THEN 'JPOP'
+  ELSE 'VPOP'
+END;
+ALTER TABLE follow_artists DROP CONSTRAINT IF EXISTS follow_artists_country_check;
+ALTER TABLE follow_artists
+  ADD CONSTRAINT follow_artists_country_check CHECK (country IN ('KPOP', 'USUK', 'VPOP', 'RAP', 'JPOP'));
+
+-- ── Bảng artist_releases lưu đĩa nhạc (Album / EP / Single) ────────────────
 CREATE TABLE IF NOT EXISTS artist_releases (
   id                        UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   artist_id                 UUID REFERENCES follow_artists(id) ON DELETE CASCADE,
   spotify_artist_id         TEXT NOT NULL,
   spotify_album_id          TEXT,
   title                     TEXT NOT NULL,
-  type                      TEXT NOT NULL, -- 'single' | 'ep' | 'album' | 'other'
+  type                      TEXT NOT NULL CHECK (type IN ('single', 'ep', 'album', 'other')), -- 'single' | 'ep' | 'album' | 'other'
   year                      INTEGER NOT NULL,
-  release_date              TEXT,
-  cover_url                 TEXT,
+  release_date              TEXT,       -- Ngày phát hành đầy đủ (ví dụ: '2024-05-18')
+  cover_url                 TEXT,       -- Link ảnh bìa đĩa nhạc (Album cover art)
   total_tracks              INTEGER DEFAULT 1,
-  sources_verified          TEXT[] DEFAULT '{}',
+  sources_verified          TEXT[] DEFAULT '{"spotify"}',
   cross_check_notes         TEXT,
   created_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
-  UNIQUE(artist_id, title, type, year)
+  CONSTRAINT artist_releases_unique_release UNIQUE(artist_id, title, type, year)
 );
+
+-- Indexes tối ưu hiệu năng truy vấn
+CREATE INDEX IF NOT EXISTS idx_artist_releases_artist_id ON artist_releases(artist_id);
+CREATE INDEX IF NOT EXISTS idx_artist_releases_spotify_artist_id ON artist_releases(spotify_artist_id);
+CREATE INDEX IF NOT EXISTS idx_artist_releases_release_date ON artist_releases(release_date DESC);
 
 -- RLS cho artist_releases
 ALTER TABLE artist_releases ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all operations for artist_releases" ON artist_releases;
 CREATE POLICY "Allow all operations for artist_releases" ON artist_releases FOR ALL USING (true) WITH CHECK (true);
-
-

@@ -122,6 +122,17 @@
     outline-color: color-mix(in srgb, var(--ring) 50%, transparent);
   }
 
+  a[href],
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   html {
     background:
       radial-gradient(circle at top, rgba(0, 217, 192, 0.08), transparent 28%),

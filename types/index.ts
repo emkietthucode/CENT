@@ -130,6 +130,73 @@ export interface DiaryEntry {
 
 export type NewDiaryEntry = Omit<DiaryEntry, 'id' | 'created_at'>;
 
+// ─────────────────────────────────────────────
+// Types cho Supabase follow_artists & artist_releases
+// ─────────────────────────────────────────────
+
+export type MusicGender = "male" | "female" | "mix" | "unknown";
+export type MusicStatus = "to_do" | "in_progress" | "done";
+export type MusicArtistType = "KPOP" | "USUK" | "VPOP" | "RAP" | "JPOP";
+export type MusicProgress = MusicStatus; // Alias cho backward compatibility
+export type MusicReleaseType = "single" | "ep" | "album" | "other";
+export type CrossCheckSource = "spotify" | "musicbrainz" | "lastfm" | "zingmp3" | "google_search";
+
+export interface ArtistRelease {
+  id: string;
+  artist_id: string;
+  spotify_artist_id: string;
+  spotify_album_id?: string | null;
+  title: string;
+  type: MusicReleaseType;
+  year: number;
+  release_date: string | null;
+  cover_url: string | null;
+  total_tracks: number;
+  sources_verified: string[];
+  cross_check_notes?: string | null;
+  created_at?: string;
+}
+
+export interface MusicArtist {
+  id: string;
+  user_id: string;
+  spotify_artist_id: string;
+  artist_name: string;
+  spotify_url: string | null;
+  image_url: string | null;
+  genres: string[];
+  follower_count: number | null;
+  popularity: number | null;
+  gender: MusicGender;
+  country: MusicArtistType;
+  status: MusicStatus;
+
+  // Tracked progress
+  tracked_release_id: string | null;
+  tracked_release_title: string | null;
+  tracked_release_type: MusicReleaseType | null;
+  tracked_release_year: number | null;
+  tracked_at: string | null;
+
+  // System resolved latest release
+  latest_release_title: string | null;
+  latest_release_type: MusicReleaseType | null;
+  latest_release_year: number | null;
+  latest_release_date: string | null;
+  latest_release_checked_at: string | null;
+
+  created_at: string;
+  updated_at: string;
+
+  // Joined releases array
+  releases?: ArtistRelease[];
+}
+
+export type NewMusicArtist = Omit<MusicArtist, "id" | "created_at" | "updated_at">;
+export type MusicArtistUpdate = Partial<
+  Omit<MusicArtist, "id" | "user_id" | "spotify_artist_id" | "created_at" | "updated_at">
+>;
+
 export interface TMDBPerson {
   id: number;
   name: string;
