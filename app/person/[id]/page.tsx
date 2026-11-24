@@ -25,11 +25,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function PersonPage({ params }: PageProps) {
   const { id } = await params;
 
-  let person: any;
-  let credits: any;
+  let person: Awaited<ReturnType<typeof fetchPersonDetails>>;
+  let credits: Awaited<ReturnType<typeof fetchPersonCredits>>;
   try {
-    person = await fetchPersonDetails(id);
-    credits = await fetchPersonCredits(id);
+    [person, credits] = await Promise.all([fetchPersonDetails(id), fetchPersonCredits(id)]);
   } catch (err) {
     console.error("Error loading person details/credits:", err);
     notFound();

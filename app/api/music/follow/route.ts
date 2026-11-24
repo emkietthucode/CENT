@@ -6,19 +6,24 @@ import {
   updateTrackedRelease,
   updateFollowArtist,
   deleteFollowArtist,
-  saveArtistReleasesToDB,
+  saveMusicBrainzReleasesToDB,
+  saveDeezerReleasesToDB,
+  findFollowedMusicBrainzArtist,
+  findFollowedDeezerArtist,
+  isUuid,
   MUSIC_ARTIST_TYPES,
 } from "@/lib/music-server";
 import type { MusicArtistType } from "@/types";
-import { fetchSpotifyDiscography } from "@/lib/spotify-server";
+import { fetchMusicBrainzDiscography, getMusicBrainzArtist, isMusicBrainzId, resolveArtistImage } from "@/lib/musicbrainz-server";
+import { fetchDeezerDiscography, getDeezerArtist, isDeezerArtistId } from "@/lib/deezer-server";
 
 export async function GET() {
   try {
     const artists = await getFollowedArtists();
     return NextResponse.json({ success: true, data: artists });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: error?.message || "Failed to fetch artists" },
+      { success: false, error: "Failed to fetch artists" },
       { status: 500 }
     );
   }
@@ -27,48 +32,85 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    if (!body.artist_name) {
-      return NextResponse.json(
-        { success: false, error: "artist_name is required" },
-        { status: 400 }
-      );
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: "Invalid request body" }, { status: 400 });
     }
-
-    const spotifyId: string | undefined = body.spotify_artist_id;
-
-    // 1. Nếu có Spotify ID, lấy full discography từ Spotify
-    let discography: any[] = [];
-    if (spotifyId && !spotifyId.startsWith("local_")) {
-      discography = await fetchSpotifyDiscography(spotifyId);
-      if (discography.length > 0) {
-        const latest = discography[0]; // đĩa nhạc mới nhất
-        body.latest_release_title = latest.title;
-        body.latest_release_type = latest.type;
-        body.latest_release_year = latest.year;
-        body.latest_release_date = latest.release_date;
-        body.latest_release_checked_at = new Date().toISOString();
+    if (body.deezer_artist_id !== undefined) {
+      if (!isDeezerArtistId(body.deezer_artist_id) || !MUSIC_ARTIST_TYPES.includes(body.country)) {
+        return NextResponse.json({ success: false, error: "Invalid Deezer artist ID or artist type" }, { status: 400 });
       }
+      const existingId = await findFollowedDeezerArtist(body.deezer_artist_id);
+      if (existingId) return NextResponse.json({ success: false, error: "Artist already added", id: existingId }, { status: 409 });
+      const [artist, discography] = await Promise.all([
+        getDeezerArtist(body.deezer_artist_id),
+        fetchDeezerDiscography(body.deezer_artist_id),
+      ]);
+      const latest = discography[0];
+      const spotifyArtistId = `dz_${artist.deezer_artist_id}`;
+      const newArtist = await addFollowArtist({
+        spotify_artist_id: spotifyArtistId,
+        musicbrainz_artist_id: null,
+        artist_name: artist.artist_name,
+        image_url: artist.image_url,
+        spotify_url: null,
+        genres: [],
+        follower_count: artist.follower_count,
+        country: body.country,
+        latest_release_title: latest?.title ?? null,
+        latest_release_type: latest?.type ?? null,
+        latest_release_year: latest?.year ?? null,
+        latest_release_date: latest?.release_date ?? null,
+        latest_release_checked_at: new Date().toISOString(),
+      });
+      if (!newArtist) return NextResponse.json({ success: false, error: "Failed to add artist" }, { status: 500 });
+      const saved = await saveDeezerReleasesToDB(newArtist.id, spotifyArtistId, discography, false);
+      const artistWithReleases = await getFollowedArtistById(newArtist.id);
+      return NextResponse.json({
+        success: true,
+        data: artistWithReleases ?? newArtist,
+        warning: saved.success ? undefined : "Artist added, but releases could not be saved. Sync again later.",
+      });
     }
-
-    // 2. Thêm nghệ sĩ vào bảng follow_artists
-    const newArtist = await addFollowArtist(body);
-    if (!newArtist) {
-      return NextResponse.json(
-        { success: false, error: "Failed to create artist" },
-        { status: 500 }
-      );
+    if (body.musicbrainz_artist_id !== undefined) {
+      if (!isMusicBrainzId(body.musicbrainz_artist_id) || !MUSIC_ARTIST_TYPES.includes(body.country)) {
+        return NextResponse.json({ success: false, error: "Invalid MusicBrainz ID or artist type" }, { status: 400 });
+      }
+      const existingId = await findFollowedMusicBrainzArtist(body.musicbrainz_artist_id);
+      if (existingId) return NextResponse.json({ success: false, error: "Artist already added", id: existingId }, { status: 409 });
+      const [artist, discography] = await Promise.all([
+        getMusicBrainzArtist(body.musicbrainz_artist_id),
+        fetchMusicBrainzDiscography(body.musicbrainz_artist_id),
+      ]);
+      const latest = discography[0];
+      const imageUrl = await resolveArtistImage(artist.wikidataId, artist.spotifyId);
+      const newArtist = await addFollowArtist({
+        musicbrainz_artist_id: artist.musicbrainz_artist_id,
+        spotify_artist_id: `mb_${artist.musicbrainz_artist_id}`,
+        artist_name: artist.artist_name,
+        image_url: imageUrl,
+        spotify_url: artist.spotifyId ? `https://open.spotify.com/artist/${artist.spotifyId}` : null,
+        genres: artist.genres,
+        country: body.country,
+        latest_release_title: latest?.title ?? null,
+        latest_release_type: latest?.type ?? null,
+        latest_release_year: latest?.year ?? null,
+        latest_release_date: latest?.release_date ?? null,
+        latest_release_checked_at: new Date().toISOString(),
+      });
+      if (!newArtist) return NextResponse.json({ success: false, error: "Failed to add artist" }, { status: 500 });
+      const saved = await saveMusicBrainzReleasesToDB(newArtist.id, artist.musicbrainz_artist_id, discography, false);
+      const artistWithReleases = await getFollowedArtistById(newArtist.id);
+      return NextResponse.json({ success: true, data: artistWithReleases ?? newArtist,
+        warning: saved.success ? undefined : "Artist added, but releases could not be saved. Sync again later." });
     }
-
-    // 3. Lưu toàn bộ đĩa nhạc thu được vào bảng artist_releases trong DB Supabase
-    if (discography.length > 0) {
-      await saveArtistReleasesToDB(newArtist.id, spotifyId!, discography);
-    }
-
-    const artistWithReleases = await getFollowedArtistById(newArtist.id);
-    return NextResponse.json({ success: true, data: artistWithReleases ?? newArtist });
-  } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error?.message || "Server error" },
+      { success: false, error: "deezer_artist_id or musicbrainz_artist_id is required" },
+      { status: 400 }
+    );
+  } catch (error) {
+    console.error("[Music follow]", error);
+    return NextResponse.json(
+      { success: false, error: "Unable to add artist" },
       { status: 500 }
     );
   }
@@ -77,18 +119,18 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { id } = body;
-    if (!id) {
+    const { id } = body ?? {};
+    if (!isUuid(id)) {
       return NextResponse.json(
-        { success: false, error: "Artist ID is required" },
+        { success: false, error: "Invalid artist ID" },
         { status: 400 }
       );
     }
     let updated;
     if (Object.prototype.hasOwnProperty.call(body, "tracked_release_id")) {
-      if (body.tracked_release_id !== null && typeof body.tracked_release_id !== "string") {
+      if (body.tracked_release_id !== null && !isUuid(body.tracked_release_id)) {
         return NextResponse.json(
-          { success: false, error: "tracked_release_id must be a string or null" },
+          { success: false, error: "tracked_release_id must be a valid UUID or null" },
           { status: 400 }
         );
       }
@@ -101,9 +143,17 @@ export async function PATCH(request: Request) {
         );
       }
       updated = await updateFollowArtist(id, { country: body.artist_type });
+    } else if (Object.prototype.hasOwnProperty.call(body, "is_starred")) {
+      if (typeof body.is_starred !== "boolean") {
+        return NextResponse.json(
+          { success: false, error: "is_starred must be a boolean" },
+          { status: 400 }
+        );
+      }
+      updated = await updateFollowArtist(id, { is_starred: body.is_starred });
     } else {
       return NextResponse.json(
-        { success: false, error: "tracked_release_id or artist_type is required" },
+        { success: false, error: "tracked_release_id, artist_type, or is_starred is required" },
         { status: 400 }
       );
     }
@@ -114,9 +164,9 @@ export async function PATCH(request: Request) {
       );
     }
     return NextResponse.json({ success: true, data: updated });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: error?.message || "Server error" },
+      { success: false, error: "Server error" },
       { status: 500 }
     );
   }
@@ -126,17 +176,17 @@ export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
-    if (!id) {
+    if (!isUuid(id)) {
       return NextResponse.json(
-        { success: false, error: "Artist ID is required" },
+        { success: false, error: "Invalid artist ID" },
         { status: 400 }
       );
     }
     const success = await deleteFollowArtist(id);
     return NextResponse.json({ success });
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
-      { success: false, error: error?.message || "Server error" },
+      { success: false, error: "Server error" },
       { status: 500 }
     );
   }

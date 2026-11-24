@@ -137,15 +137,14 @@ export type NewDiaryEntry = Omit<DiaryEntry, 'id' | 'created_at'>;
 export type MusicGender = "male" | "female" | "mix" | "unknown";
 export type MusicStatus = "to_do" | "in_progress" | "done";
 export type MusicArtistType = "KPOP" | "USUK" | "VPOP" | "RAP" | "JPOP";
-export type MusicProgress = MusicStatus; // Alias cho backward compatibility
 export type MusicReleaseType = "single" | "ep" | "album" | "other";
-export type CrossCheckSource = "spotify" | "musicbrainz" | "lastfm" | "zingmp3" | "google_search";
 
 export interface ArtistRelease {
   id: string;
   artist_id: string;
   spotify_artist_id: string;
   spotify_album_id?: string | null;
+  musicbrainz_release_group_id?: string | null;
   title: string;
   type: MusicReleaseType;
   year: number;
@@ -161,6 +160,7 @@ export interface MusicArtist {
   id: string;
   user_id: string;
   spotify_artist_id: string;
+  musicbrainz_artist_id?: string | null;
   artist_name: string;
   spotify_url: string | null;
   image_url: string | null;
@@ -170,12 +170,14 @@ export interface MusicArtist {
   gender: MusicGender;
   country: MusicArtistType;
   status: MusicStatus;
+  is_starred?: boolean;
 
   // Tracked progress
   tracked_release_id: string | null;
   tracked_release_title: string | null;
   tracked_release_type: MusicReleaseType | null;
   tracked_release_year: number | null;
+  tracked_release_cover_url?: string | null;
   tracked_at: string | null;
 
   // System resolved latest release
@@ -197,6 +199,33 @@ export type MusicArtistUpdate = Partial<
   Omit<MusicArtist, "id" | "user_id" | "spotify_artist_id" | "created_at" | "updated_at">
 >;
 
+export interface MusicPlaylistTrack {
+  id: string;
+  user_id: string;
+  playlist_type: MusicArtistType;
+  artist_id: string | null;
+  artist_name: string;
+  release_title: string;
+  track_title: string;
+  track_artists: string;
+  deezer_track_id: string | null;
+  deezer_album_id: string | null;
+  duration_sec: number;
+  cover_url: string | null;
+  preview_url: string | null;
+  created_at: string;
+}
+
+export interface ReleaseTrackItem {
+  deezer_track_id: string;
+  deezer_album_id: string;
+  title: string;
+  artists: string;
+  duration_sec: number;
+  preview_url: string | null;
+  track_position: number;
+}
+
 export interface TMDBPerson {
   id: number;
   name: string;
@@ -207,10 +236,5 @@ export interface TMDBPerson {
   place_of_birth?: string | null;
   known_for_department?: string;
   popularity?: number;
-}
-
-export interface TMDBPersonMovieCredit extends TMDBMovie {
-  character?: string;
-  job?: string;
 }
 

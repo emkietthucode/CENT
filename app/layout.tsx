@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { Space_Grotesk, IBM_Plex_Mono } from 'next/font/google'
+import { Toaster } from 'sonner'
 import './globals.css'
 
 const spaceGrotesk = Space_Grotesk({
@@ -36,6 +37,7 @@ export default function RootLayout({
     <html lang="vi" className="bg-background dark" style={{ colorScheme: "dark" }} suppressHydrationWarning>
       <body className={`${spaceGrotesk.variable} ${ibmPlexMono.variable} font-sans antialiased bg-background text-foreground`} suppressHydrationWarning>
         {children}
+        <Toaster position="bottom-right" theme="dark" richColors />
       </body>
     </html>
   )

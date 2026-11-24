@@ -1,24 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { upsertMediaCustomization, getMediaCustomization, supabase, STATIC_USER_ID } from "@/lib/supabase";
+
+// TMDB image paths look like "/abc123.jpg"; null resets to the default artwork.
+const imagePath = z.string().regex(/^\/[\w.-]{1,200}$/).nullable();
+
+const customizationSchema = z.object({
+  custom_poster_path: imagePath.optional(),
+  custom_backdrop_path: imagePath.optional(),
+  season_group_id: z.string().regex(/^[A-Za-z0-9]{1,64}$/).nullable().optional(),
+  custom_season_names: z
+    .record(z.string().regex(/^\d{1,3}$/), z.string().max(200))
+    .refine((names) => Object.keys(names).length <= 200, "Too many season names")
+    .optional(),
+});
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ type: string; id: string }> }
 ) {
   const { type, id } = await params;
-  const tmdbIdNum = parseInt(id, 10);
 
-  if (isNaN(tmdbIdNum)) {
+  if (!/^\d{1,10}$/.test(id)) {
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
+  const tmdbIdNum = parseInt(id, 10);
 
   if (type !== "movie" && type !== "tv") {
     return NextResponse.json({ error: "Invalid media type" }, { status: 400 });
   }
 
+  const parsed = customizationSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid customization payload" }, { status: 400 });
+  }
+
   try {
-    const body = await request.json();
-    const { custom_poster_path, custom_backdrop_path, season_group_id, custom_season_names } = body;
+    const { custom_poster_path, custom_backdrop_path, season_group_id, custom_season_names } = parsed.data;
 
     // Retrieve existing customization to prevent resetting other values
     const existing = await getMediaCustomization(tmdbIdNum, type);
@@ -58,8 +76,8 @@ export async function POST(
     }
 
     return NextResponse.json({ success: true, customization: saved });
-  } catch (err: any) {
+  } catch (err) {
     console.error(`Failed to customize ${type} ${id}:`, err);
-    return NextResponse.json({ error: err.message || "Failed to customize" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to customize" }, { status: 500 });
   }
 }

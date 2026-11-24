@@ -11,18 +11,14 @@ import {
   removeFromWatchlist, refreshLoggedStatusMap, 
   isInWatchlist 
 } from "@/lib/supabase";
+import type { NewDiaryEntry, TMDBSeason } from "@/types";
+import { getSeasonReleaseYear } from "@/lib/tmdb";
+import { formatDate } from "@/lib/utils";
+import { STAR_PATH } from "@/components/star-path";
 
-// ─── Date formatting (DD Mon YYYY — matches diary-section parser) ─────────────
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function formatDate(date: Date): string {
-  return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
-}
+type SeasonInfo = Pick<TMDBSeason, "season_number" | "name" | "air_date">;
 
 // ─── Half-star Rating ─────────────────────────────────────────────────────────
-const STAR_PATH =
-  "M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.562.562 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z";
-
 interface LogBoxStarProps {
   rating: number;
   onRatingChange: (r: number) => void;
@@ -74,17 +70,6 @@ function LogBoxStar({ rating, onRatingChange }: LogBoxStarProps) {
   );
 }
 
-// Helper to get release year of a specific season
-function getSeasonReleaseYear(seasonsList: any[] | undefined, seasonNumber: number | null, fallbackYear: number | null): number | null {
-  if (!seasonsList || seasonNumber === null) return fallbackYear;
-  const season = seasonsList.find((s: any) => s.season_number === seasonNumber);
-  if (season && season.air_date) {
-    const y = parseInt(season.air_date.substring(0, 4));
-    return isNaN(y) ? fallbackYear : y;
-  }
-  return fallbackYear;
-}
-
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface MovieLogBoxProps {
   tmdbId: number;
@@ -94,7 +79,7 @@ interface MovieLogBoxProps {
   posterPath: string | null;
   director: string;
   numberOfSeasons?: number; // Nhận số lượng seasons
-  seasons?: any[]; // Danh sách seasons để lấy ngày phát hành
+  seasons?: SeasonInfo[]; // Danh sách seasons để lấy ngày phát hành
   customSeasonNames?: Record<string, string>;
 }
 
@@ -173,13 +158,13 @@ export function MovieLogBox({
   }, [tmdbId, mediaType, selectedSeason, numberOfSeasons]);
 
   // Auto-save after rating changes (debounced 600ms)
-  async function saveEntry(newRating: number, newLiked: boolean, newWatched: boolean) {
+  async function saveEntry(newRating: number, newLiked: boolean) {
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(async () => {
       const today = formatDate(new Date());
       
       const customName = customSeasonNames[String(selectedSeason)];
-      const TMDBName = seasons.find((s: any) => s.season_number === selectedSeason)?.name;
+      const TMDBName = seasons.find((s) => s.season_number === selectedSeason)?.name;
       const seasonName = customName || TMDBName || `Season ${selectedSeason}`;
 
       const finalTitle = (mediaType === "tv" && numberOfSeasons > 1 && selectedSeason !== null)
@@ -218,7 +203,7 @@ export function MovieLogBox({
           rating: newRating,
           liked: newLiked,
           season_number: (mediaType === "tv" && numberOfSeasons > 1) ? selectedSeason : null,
-        } as any);
+        } satisfies NewDiaryEntry);
         if (result) setExistingId(result.id ?? null);
       }
       // Làm mới cache trạng thái log để badge trên các grid cập nhật ngay
@@ -229,7 +214,7 @@ export function MovieLogBox({
   function handleRating(newRating: number) {
     setRating(newRating);
     if (newRating > 0 && !watched) setWatched(true);
-    saveEntry(newRating, liked, newRating > 0 ? true : watched);
+    saveEntry(newRating, liked);
   }
 
   // Clear rating → also delete diary entry and reset watched
@@ -250,13 +235,13 @@ export function MovieLogBox({
   function handleLike() {
     const next = !liked;
     setLiked(next);
-    saveEntry(rating, next, watched);
+    saveEntry(rating, next);
   }
 
   function handleWatched() {
     const next = !watched;
     setWatched(next);
-    saveEntry(rating, liked, next);
+    saveEntry(rating, liked);
   }
 
   async function handleWatchlistToggle() {
@@ -289,7 +274,7 @@ export function MovieLogBox({
   }
 
   return (
-    <div className="w-full max-w-[260px] overflow-hidden rounded-2xl border border-border/60 bg-card shadow-lg">
+    <div className="w-full overflow-hidden rounded-2xl border border-border/60 bg-card shadow-lg">
       {/* Top icon row */}
       <div className="grid grid-cols-3 divide-x divide-border/40">
         {/* Watch / Watched */}
@@ -337,7 +322,7 @@ export function MovieLogBox({
             >
               {Array.from({ length: numberOfSeasons }, (_, i) => i + 1).map((s) => {
                 const customName = customSeasonNames[String(s)];
-                const TMDBName = seasons.find((x: any) => x.season_number === s)?.name;
+                const TMDBName = seasons.find((x) => x.season_number === s)?.name;
                 const label = customName || TMDBName || `Season ${s}`;
                 return (
                   <option key={s} value={s}>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Image from "next/image";
-import { Edit2, Sparkles } from "lucide-react";
+import { Edit2 } from "lucide-react";
 import { ArtworkCustomizer } from "./artwork-customizer";
 
 interface CustomizablePosterProps {
@@ -32,8 +32,7 @@ export function CustomizablePoster({
     <>
       <div 
         onClick={() => setIsOpen(true)}
-        className="group relative cursor-pointer overflow-hidden rounded-2xl border border-border/60 shadow-2xl shadow-black/85" 
-        style={{ width: 200, height: 300 }}
+        className="group relative aspect-[2/3] w-[112px] cursor-pointer overflow-hidden rounded-xl border border-border/60 shadow-2xl shadow-black/85 sm:w-[200px] sm:rounded-2xl"
       >
         <Image 
           src={posterUrl} 
@@ -41,7 +40,7 @@ export function CustomizablePoster({
           fill 
           className="object-cover group-hover:scale-105 transition-transform duration-500" 
           priority 
-          sizes="200px" 
+          sizes="(min-width: 640px) 200px, 112px"
         />
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/65 opacity-0 backdrop-blur-[1px] transition-opacity duration-300 group-hover:opacity-100">
           <div className="scale-90 rounded-full bg-primary/90 p-2 text-primary-foreground shadow-lg shadow-primary/20 transition-transform duration-300 group-hover:scale-100">

@@ -1,12 +1,123 @@
 import type {
+  TMDBGenre,
   TMDBMovie,
   TMDBMovieDetail,
   TMDBSearchResult,
+  TMDBSeason,
 } from "@/types";
+import type { OmdbResponse } from "@/lib/omdb";
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
 const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
-const API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY || "bc0891412903fa87995b94459b3cf9e6";
+const API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY ?? "";
+
+if (!API_KEY) {
+  console.error("[TMDB] NEXT_PUBLIC_TMDB_API_KEY is not set");
+}
+
+// ─── Raw TMDB response shapes ─────────────────────────────────────────────────
+
+/** Raw list/detail item: movies use title/release_date, TV uses name/first_air_date. */
+interface TMDBRawItem extends Omit<Partial<TMDBMovie>, "media_type"> {
+  id: number;
+  media_type?: string;
+  name?: string;
+  original_name?: string;
+  first_air_date?: string;
+  job?: string;
+  character?: string;
+}
+
+export interface TMDBImage {
+  file_path: string;
+  iso_639_1: string | null;
+  vote_average: number;
+  vote_count?: number;
+  width: number;
+  height: number;
+  aspect_ratio?: number;
+}
+
+export interface TMDBEpisodeGroupSummary {
+  id: string;
+  name: string;
+  description?: string;
+  episode_count: number;
+  group_count: number;
+  type: number;
+}
+
+export interface TMDBEpisodeGroup {
+  id: string;
+  name: string;
+  order: number;
+  overview?: string;
+  air_date?: string | null;
+  poster_path?: string | null;
+  episodes: TMDBEpisode[];
+}
+
+export interface TMDBEpisodeGroupDetail {
+  id: string;
+  name: string;
+  groups: TMDBEpisodeGroup[];
+}
+
+export interface TMDBPerson {
+  id: number;
+  name: string;
+  biography: string;
+  birthday: string | null;
+  deathday: string | null;
+  place_of_birth: string | null;
+  profile_path: string | null;
+  known_for_department: string;
+  also_known_as?: string[];
+  gender?: number;
+  popularity?: number;
+  imdb_id?: string | null;
+}
+
+export type TMDBPersonCredit = TMDBMovie & { job?: string; character?: string };
+
+/**
+ * Episode group → season rows (season numbers follow group order).
+ * Group IDs are hex strings, so a stable index-based ID is the fallback.
+ */
+export function episodeGroupToSeasons(groups: TMDBEpisodeGroup[]): TMDBSeason[] {
+  return groups.map((g, index) => ({
+    id: parseInt(String(g.id ?? "").replace(/\D/g, ""), 10) || 1_000_000 + index,
+    name: g.name,
+    overview: g.overview || "",
+    season_number: index + 1,
+    air_date: g.episodes?.[0]?.air_date || null,
+    poster_path: g.poster_path || null,
+    episode_count: g.episodes?.length || 0,
+  }));
+}
+
+/** Release year of one season, falling back to the series year. */
+export function getSeasonReleaseYear(
+  seasonsList: Pick<TMDBSeason, "season_number" | "air_date">[] | undefined,
+  seasonNumber: number | null,
+  fallbackYear: number | null
+): number | null {
+  if (!seasonsList || seasonNumber === null) return fallbackYear;
+  const season = seasonsList.find((s) => s.season_number === seasonNumber);
+  if (season && season.air_date) {
+    const y = parseInt(season.air_date.substring(0, 4));
+    return isNaN(y) ? fallbackYear : y;
+  }
+  return fallbackYear;
+}
+
+/** Fields used by the genre/format filters below. */
+type GenreInfo = { genre_ids?: number[]; genres?: TMDBGenre[] };
+type OmdbFilterInfo = Pick<OmdbResponse, "Genre" | "Type" | "Runtime">;
+
+function sortByVotes(images: TMDBImage[]): TMDBImage[] {
+  return images.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
+}
 
 // Helper to retrieve native language poster (e.g. Chinese for Chinese films, Japanese for Anime, etc.)
 async function getNativePoster(
@@ -24,12 +135,11 @@ async function getNativePoster(
     
     const res = await fetch(url.toString(), { next: { revalidate: 3600 } });
     if (res.ok) {
-      const data = await res.json();
+      const data: { posters?: TMDBImage[] } = await res.json();
       if (data.posters && data.posters.length > 0) {
-        const native = data.posters.filter((p: any) => p.iso_639_1 === originalLanguage);
+        const native = data.posters.filter((p) => p.iso_639_1 === originalLanguage);
         if (native.length > 0) {
-          native.sort((a: any, b: any) => (b.vote_average || 0) - (a.vote_average || 0));
-          return native[0].file_path;
+          return sortByVotes(native)[0].file_path;
         }
       }
     }
@@ -109,7 +219,7 @@ async function tmdbFetch<T>(
 
 // ─── Normalize TV response → TMDBMovie format ─────────────────────────────────
 
-function normalizeTV(tv: any): TMDBMovie {
+function normalizeTV(tv: TMDBRawItem): TMDBMovie {
   return {
     id: tv.id,
     media_type: "tv",
@@ -129,15 +239,24 @@ function normalizeTV(tv: any): TMDBMovie {
   };
 }
 
-function normalizeMovie(movie: any): TMDBMovie {
-  return { ...movie, media_type: "movie" as const };
+function normalizeMovie(movie: TMDBRawItem): TMDBMovie {
+  return { ...movie, media_type: "movie" as const } as TMDBMovie;
+}
+
+function hasGenre(genres: TMDBGenre[], id: number, name: string): boolean {
+  return genres.some((g) => g.id === id || (!!g.name && String(g.name).toLowerCase() === name));
+}
+
+function omdbGenres(omdbData?: OmdbFilterInfo | null): string[] {
+  if (!omdbData?.Genre || omdbData.Genre === "N/A") return [];
+  return String(omdbData.Genre).split(",").map((g) => g.trim().toLowerCase());
 }
 
 /**
  * Helper to check if a movie has both MUSIC (10402) and DOCUMENTARY (99) tags.
  * Music documentaries/concert films are excluded from Top IMDb lists.
  */
-export function isMusicDocumentary(movie: any, omdbData?: any): boolean {
+export function isMusicDocumentary(movie: GenreInfo | null | undefined, omdbData?: OmdbFilterInfo | null): boolean {
   if (!movie) return false;
 
   // Check TMDB genre_ids array
@@ -149,22 +268,12 @@ export function isMusicDocumentary(movie: any, omdbData?: any): boolean {
 
   // Check TMDB genres array
   if (Array.isArray(movie.genres)) {
-    const hasDoc = movie.genres.some(
-      (g: any) => g.id === 99 || (g.name && String(g.name).toLowerCase() === "documentary")
-    );
-    const hasMusic = movie.genres.some(
-      (g: any) => g.id === 10402 || (g.name && String(g.name).toLowerCase() === "music")
-    );
-    if (hasDoc && hasMusic) return true;
+    if (hasGenre(movie.genres, 99, "documentary") && hasGenre(movie.genres, 10402, "music")) return true;
   }
 
   // Check OMDb Genre string
-  if (omdbData?.Genre && omdbData.Genre !== "N/A") {
-    const genres = String(omdbData.Genre)
-      .split(",")
-      .map((g: string) => g.trim().toLowerCase());
-    if (genres.includes("music") && genres.includes("documentary")) return true;
-  }
+  const genres = omdbGenres(omdbData);
+  if (genres.includes("music") && genres.includes("documentary")) return true;
 
   return false;
 }
@@ -175,7 +284,7 @@ export function isMusicDocumentary(movie: any, omdbData?: any): boolean {
  * - Excludes Shorts (< 40 min runtime)
  * - Excludes non-movie types (series, episode, game)
  */
-export function isTheatricalFeatureFilm(movie: any, omdbData?: any): boolean {
+export function isTheatricalFeatureFilm(movie: GenreInfo | null | undefined, omdbData?: OmdbFilterInfo | null): boolean {
   if (!movie) return false;
 
   // 1. Exclude non-movie OMDb types
@@ -189,18 +298,10 @@ export function isTheatricalFeatureFilm(movie: any, omdbData?: any): boolean {
 
   // 3. Exclude documentaries
   if (Array.isArray(movie.genre_ids) && movie.genre_ids.includes(99)) return false;
-  if (
-    Array.isArray(movie.genres) &&
-    movie.genres.some((g: any) => g.id === 99 || (g.name && String(g.name).toLowerCase() === "documentary"))
-  ) {
+  if (Array.isArray(movie.genres) && hasGenre(movie.genres, 99, "documentary")) {
     return false;
   }
-  if (omdbData?.Genre && omdbData.Genre !== "N/A") {
-    const genres = String(omdbData.Genre)
-      .split(",")
-      .map((g: string) => g.trim().toLowerCase());
-    if (genres.includes("documentary")) return false;
-  }
+  if (omdbGenres(omdbData).includes("documentary")) return false;
 
   // 4. Exclude Music Documentaries / concert films
   if (isMusicDocumentary(movie, omdbData)) return false;
@@ -246,7 +347,7 @@ async function searchTVLang(query: string, lang: string, year?: number | null): 
   if (year) {
     params["first_air_date_year"] = String(year);
   }
-  const data = await tmdbFetch<{ results: any[] }>(
+  const data = await tmdbFetch<{ results: TMDBRawItem[] }>(
     "/search/tv",
     params,
     lang
@@ -267,16 +368,6 @@ export async function fetchTrending(timeWindow: "day" | "week" = "week"): Promis
 export async function fetchNowPlaying(): Promise<TMDBMovie[]> {
   const data = await tmdbFetch<TMDBSearchResult>("/movie/now_playing");
   const list = data.results.slice(0, 18).map(normalizeMovie);
-  return resolveNativePostersForList(list);
-}
-
-/** Phim Top IMDb (Top Rated từ TMDB) */
-export async function fetchTopRated(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<TMDBSearchResult>("/movie/top_rated");
-  const list = data.results
-    .map(normalizeMovie)
-    .filter((m) => !isMusicDocumentary(m))
-    .slice(0, 18);
   return resolveNativePostersForList(list);
 }
 
@@ -343,21 +434,21 @@ export async function fetchLatestByCountry(country: "vietnam" | "usa" | "korea" 
 
 /** TV Series Trending */
 export async function fetchTrendingTV(timeWindow: "day" | "week" = "week"): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: any[] }>(`/trending/tv/${timeWindow}`);
+  const data = await tmdbFetch<{ results: TMDBRawItem[] }>(`/trending/tv/${timeWindow}`);
   const list = data.results.slice(0, 18).map(normalizeTV);
   return resolveNativePostersForList(list);
 }
 
 /** TV Series Đang chiếu (On the Air) */
 export async function fetchOnTheAirTV(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: any[] }>("/tv/on_the_air");
+  const data = await tmdbFetch<{ results: TMDBRawItem[] }>("/tv/on_the_air");
   const list = data.results.slice(0, 18).map(normalizeTV);
   return resolveNativePostersForList(list);
 }
 
 /** TV Series Top Rated */
 export async function fetchTopRatedTV(): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: any[] }>("/tv/top_rated");
+  const data = await tmdbFetch<{ results: TMDBRawItem[] }>("/tv/top_rated");
   const list = data.results.slice(0, 18).map(normalizeTV);
   return resolveNativePostersForList(list);
 }
@@ -381,7 +472,7 @@ export async function fetchLatestTVByCountry(country: "china" | "korea" | "japan
   }
 
   try {
-    const data = await tmdbFetch<{ results: any[] }>("/discover/tv", params);
+    const data = await tmdbFetch<{ results: TMDBRawItem[] }>("/discover/tv", params);
     const list = data.results.slice(0, 10).map(normalizeTV);
     return resolveNativePostersForList(list);
   } catch (err) {
@@ -392,7 +483,7 @@ export async function fetchLatestTVByCountry(country: "china" | "korea" | "japan
 
 /** TV Series Top Rated theo năm */
 export async function fetchTopRatedTVByYear(year: number): Promise<TMDBMovie[]> {
-  const data = await tmdbFetch<{ results: any[] }>("/discover/tv", {
+  const data = await tmdbFetch<{ results: TMDBRawItem[] }>("/discover/tv", {
     first_air_date_year: String(year),
     sort_by: "vote_average.desc",
     "vote_count.gte": "10",
@@ -490,7 +581,7 @@ export async function searchMovies(query: string): Promise<TMDBMovie[]> {
     await Promise.all(
       nonEnItems.map(async (item) => {
         try {
-          const detail = await tmdbFetch<any>(
+          const detail = await tmdbFetch<TMDBRawItem>(
             item.media_type === "tv" ? `/tv/${item.id}` : `/movie/${item.id}`,
             {},
             "en-US"
@@ -519,7 +610,13 @@ export async function fetchMovieDetails(
   type: "movie" | "tv" = "movie"
 ): Promise<TMDBMovieDetail> {
   const endpoint = type === "tv" ? `/tv/${id}` : `/movie/${id}`;
-  const raw = await tmdbFetch<any>(
+  const raw = await tmdbFetch<
+    Omit<TMDBMovieDetail, "media_type" | "images"> &
+      TMDBRawItem & {
+        images?: { posters?: TMDBImage[]; backdrops?: TMDBImage[] };
+        episode_run_time?: number[];
+      }
+  >(
     endpoint,
     {
       append_to_response: "credits,images,alternative_titles",
@@ -532,11 +629,10 @@ export async function fetchMovieDetails(
   let poster_path = raw.poster_path;
   if (raw.images?.posters && raw.original_language && raw.original_language !== "en") {
     const nativePosters = raw.images.posters.filter(
-      (p: any) => p.iso_639_1 === raw.original_language
+      (p) => p.iso_639_1 === raw.original_language
     );
     if (nativePosters.length > 0) {
-      nativePosters.sort((a: any, b: any) => (b.vote_average || 0) - (a.vote_average || 0));
-      poster_path = nativePosters[0].file_path;
+      poster_path = sortByVotes(nativePosters)[0].file_path;
     }
   }
 
@@ -556,6 +652,12 @@ export async function fetchMovieDetails(
   return { ...raw, poster_path, media_type: "movie" } as TMDBMovieDetail;
 }
 
+/** The IMDb ID TMDB has on record for a title, or null when it has none. */
+export async function fetchIMDbId(id: number, type: "movie" | "tv"): Promise<string | null> {
+  const ids = await tmdbFetch<{ imdb_id?: string | null }>(`/${type}/${id}/external_ids`);
+  return ids.imdb_id && /^tt\d+$/.test(ids.imdb_id) ? ids.imdb_id : null;
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Lấy đạo diễn / người tạo ra phim hoặc TV series */
@@ -572,11 +674,6 @@ export function getYear(releaseDate: string | undefined): number | null {
   if (!releaseDate) return null;
   const y = parseInt(releaseDate.substring(0, 4));
   return isNaN(y) ? null : y;
-}
-
-/** vote_average (0-10) → thang 0-5 */
-export function normalizeRating(voteAverage: number): number {
-  return Math.round((voteAverage / 2) * 10) / 10;
 }
 
 /** Format số lớn: 12345 → "12K", 1234567 → "1.2M" */
@@ -627,9 +724,9 @@ export async function fetchTVSeasonDetails(
 export async function fetchMediaImages(
   id: number | string,
   mediaType: "movie" | "tv"
-): Promise<{ posters: any[]; backdrops: any[] }> {
+): Promise<{ posters: TMDBImage[]; backdrops: TMDBImage[] }> {
   const type = mediaType === "tv" ? "tv" : "movie";
-  return tmdbFetch<{ posters: any[]; backdrops: any[] }>(
+  return tmdbFetch<{ posters: TMDBImage[]; backdrops: TMDBImage[] }>(
     `/${type}/${id}/images`,
     {}, // Omit language filters entirely so TMDB returns all images in all languages
     "" // Omit main language parameter
@@ -637,8 +734,8 @@ export async function fetchMediaImages(
 }
 
 /** Fetch danh sách các nhóm tập phim (alternative episode groups) của TV Show */
-export async function fetchTVEpisodeGroups(tvId: number | string): Promise<{ results: any[] }> {
-  return tmdbFetch<{ results: any[] }>(
+export async function fetchTVEpisodeGroups(tvId: number | string): Promise<{ results: TMDBEpisodeGroupSummary[] }> {
+  return tmdbFetch<{ results: TMDBEpisodeGroupSummary[] }>(
     `/tv/${tvId}/episode_groups`,
     {},
     "en-US"
@@ -646,20 +743,20 @@ export async function fetchTVEpisodeGroups(tvId: number | string): Promise<{ res
 }
 
 /** Fetch chi tiết cấu trúc nhóm tập phim (seasons + episodes) của nhóm đó */
-export async function fetchTVEpisodeGroupDetails(groupId: string): Promise<any> {
-  return tmdbFetch<any>(
+export async function fetchTVEpisodeGroupDetails(groupId: string): Promise<TMDBEpisodeGroupDetail> {
+  return tmdbFetch<TMDBEpisodeGroupDetail>(
     `/tv/episode_group/${groupId}`,
     {},
     "en-US"
   );
 }
 
-export async function fetchPersonDetails(personId: string | number): Promise<any> {
-  return tmdbFetch<any>(`/person/${personId}`, {}, "en-US");
+export async function fetchPersonDetails(personId: string | number): Promise<TMDBPerson> {
+  return tmdbFetch<TMDBPerson>(`/person/${personId}`, {}, "en-US");
 }
 
-export async function fetchPersonCredits(personId: string | number): Promise<{ cast: any[]; crew: any[] }> {
-  const data = await tmdbFetch<{ cast: any[]; crew: any[] }>(`/person/${personId}/combined_credits`, {}, "en-US");
+export async function fetchPersonCredits(personId: string | number): Promise<{ cast: TMDBMovie[]; crew: TMDBPersonCredit[] }> {
+  const data = await tmdbFetch<{ cast: TMDBRawItem[]; crew: TMDBRawItem[] }>(`/person/${personId}/combined_credits`, {}, "en-US");
   
   const cast = (data.cast || []).map((item) => {
     if (item.media_type === "tv") return normalizeTV(item);

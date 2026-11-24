@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   id                        UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   user_id                   TEXT NOT NULL DEFAULT 'FILMFAN_01',
   spotify_artist_id         TEXT NOT NULL,
+  musicbrainz_artist_id     UUID,
   artist_name               TEXT NOT NULL,
   image_url                 TEXT,
   spotify_url               TEXT,
@@ -130,6 +131,7 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   gender                    TEXT DEFAULT 'unknown', -- 'male' | 'female' | 'mix' | 'unknown'
   country                   TEXT DEFAULT 'VPOP', -- Artist type: KPOP | USUK | VPOP | RAP | JPOP
   status                    TEXT DEFAULT 'to_do',   -- 'to_do' | 'in_progress' | 'done'
+  is_starred                BOOLEAN NOT NULL DEFAULT FALSE,
 
   -- Tracked progress (From album.csv: Single/Album/EP, Last Updated Name, Last Updated)
   tracked_release_id        UUID,
@@ -149,6 +151,8 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   updated_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
   UNIQUE(user_id, spotify_artist_id)
 );
+ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS musicbrainz_artist_id UUID;
+ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS is_starred BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- RLS cho follow_artists
 ALTER TABLE follow_artists ENABLE ROW LEVEL SECURITY;
@@ -182,6 +186,7 @@ CREATE TABLE IF NOT EXISTS artist_releases (
   artist_id                 UUID REFERENCES follow_artists(id) ON DELETE CASCADE,
   spotify_artist_id         TEXT NOT NULL,
   spotify_album_id          TEXT,
+  musicbrainz_release_group_id UUID,
   title                     TEXT NOT NULL,
   type                      TEXT NOT NULL CHECK (type IN ('single', 'ep', 'album', 'other')), -- 'single' | 'ep' | 'album' | 'other'
   year                      INTEGER NOT NULL,
@@ -193,13 +198,43 @@ CREATE TABLE IF NOT EXISTS artist_releases (
   created_at                TIMESTAMPTZ DEFAULT NOW() NOT NULL,
   CONSTRAINT artist_releases_unique_release UNIQUE(artist_id, title, type, year)
 );
+ALTER TABLE artist_releases ADD COLUMN IF NOT EXISTS musicbrainz_release_group_id UUID;
 
 -- Indexes tối ưu hiệu năng truy vấn
 CREATE INDEX IF NOT EXISTS idx_artist_releases_artist_id ON artist_releases(artist_id);
 CREATE INDEX IF NOT EXISTS idx_artist_releases_spotify_artist_id ON artist_releases(spotify_artist_id);
 CREATE INDEX IF NOT EXISTS idx_artist_releases_release_date ON artist_releases(release_date DESC);
+CREATE INDEX IF NOT EXISTS idx_artist_releases_artist_latest ON artist_releases(artist_id, release_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_follow_artists_user_musicbrainz ON follow_artists(user_id, musicbrainz_artist_id) WHERE musicbrainz_artist_id IS NOT NULL;
 
 -- RLS cho artist_releases
 ALTER TABLE artist_releases ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow all operations for artist_releases" ON artist_releases;
 CREATE POLICY "Allow all operations for artist_releases" ON artist_releases FOR ALL USING (true) WITH CHECK (true);
+
+-- ── Bảng music_playlist_tracks lưu bài hát trong 5 playlist theo type ───────
+CREATE TABLE IF NOT EXISTS music_playlist_tracks (
+  id                UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id           TEXT NOT NULL DEFAULT 'FILMFAN_01',
+  playlist_type     TEXT NOT NULL CHECK (playlist_type IN ('KPOP', 'USUK', 'VPOP', 'RAP', 'JPOP')),
+  artist_id         UUID REFERENCES follow_artists(id) ON DELETE SET NULL,
+  artist_name       TEXT NOT NULL,
+  release_title     TEXT NOT NULL,
+  track_title       TEXT NOT NULL,
+  track_artists     TEXT NOT NULL DEFAULT '',
+  deezer_track_id   TEXT,
+  deezer_album_id   TEXT,
+  duration_sec      INTEGER DEFAULT 0,
+  cover_url         TEXT,
+  preview_url       TEXT,
+  created_at        TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+  CONSTRAINT music_playlist_tracks_unique UNIQUE(user_id, playlist_type, artist_name, track_title)
+);
+
+CREATE INDEX IF NOT EXISTS idx_music_playlist_tracks_user_type
+  ON music_playlist_tracks(user_id, playlist_type, created_at DESC);
+
+ALTER TABLE music_playlist_tracks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all operations for music_playlist_tracks" ON music_playlist_tracks;
+CREATE POLICY "Allow all operations for music_playlist_tracks"
+  ON music_playlist_tracks FOR ALL USING (true) WITH CHECK (true);

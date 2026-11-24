@@ -10,6 +10,9 @@ export async function GET(
   if (type !== "movie" && type !== "tv") {
     return NextResponse.json({ error: "Invalid media type" }, { status: 400 });
   }
+  if (!/^\d{1,10}$/.test(id)) {
+    return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+  }
 
   try {
     const [details, images] = await Promise.all([
@@ -21,7 +24,7 @@ export async function GET(
       posters: images.posters || [],
       backdrops: images.backdrops || []
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error(`Failed to fetch images for ${type} ${id}:`, err);
     return NextResponse.json({ error: "Failed to fetch images" }, { status: 500 });
   }

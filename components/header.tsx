@@ -40,6 +40,7 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
 
           {/* Navigation Links */}
           <nav className="flex items-center gap-4 pl-4">
+            <Link href="/watch" className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors">Watch</Link>
             <Link
               href="/tv-series"
               className="text-sm font-semibold uppercase tracking-[0.22em] text-muted-foreground hover:text-primary transition-colors"

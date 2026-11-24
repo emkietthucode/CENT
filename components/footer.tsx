@@ -35,6 +35,7 @@ export function Footer() {
           <div className="space-y-4">
             <h4 className="text-xs font-black uppercase tracking-[0.28em] text-white">Navigation</h4>
             <ul className="space-y-2.5 text-sm">
+              <li><Link href="/watch" className="hover:text-white transition-colors duration-200">Watch Movies</Link></li>
               <li>
                 <Link href="/" className="hover:text-white transition-colors duration-200">
                   Discover Movies

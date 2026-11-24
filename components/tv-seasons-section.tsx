@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Star, Clock, Calendar, Loader2, Edit2, Check, X, RefreshCcw } from "lucide-react";
+import { Loader2, Edit2, Check, X, RefreshCcw } from "lucide-react";
 import { toast } from "sonner";
+import type { TMDBEpisodeGroupSummary } from "@/lib/tmdb";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,7 +35,7 @@ interface Season {
 interface TVSeasonsSectionProps {
   tvId: number;
   seasons: Season[];
-  episodeGroups?: any[];
+  episodeGroups?: TMDBEpisodeGroupSummary[];
   selectedGroupId?: string | null;
   customSeasonNames?: Record<string, string>;
 }
@@ -42,7 +43,7 @@ interface TVSeasonsSectionProps {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function formatAirDate(dateStr: string | null): string {
-  if (!dateStr) return "TBA";
+  if (!dateStr) return "";
   const parts = dateStr.trim().split("-");
   if (parts.length === 3) {
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -68,7 +69,7 @@ function formatRuntime(minutes: number | null): string {
 
 // ─── Episode Card ─────────────────────────────────────────────────────────────
 
-function EpisodeCard({ episode, index, imdbRating }: { episode: Episode; index: number; imdbRating?: string }) {
+function EpisodeCard({ episode, imdbRating }: { episode: Episode; imdbRating?: string }) {
   const stillUrl = episode.still_path
     ? `https://image.tmdb.org/t/p/w300${episode.still_path}`
     : null;
@@ -79,13 +80,13 @@ function EpisodeCard({ episode, index, imdbRating }: { episode: Episode; index: 
     >
       <div className="flex gap-0">
         {/* Thumbnail */}
-        <div className="relative h-[87px] w-[154px] flex-shrink-0 overflow-hidden bg-background">
+        <div className="relative min-h-[87px] w-[120px] flex-shrink-0 self-stretch overflow-hidden bg-background sm:w-[154px]">
           {stillUrl ? (
             <Image
               src={stillUrl}
               alt={episode.name}
               fill
-              sizes="154px"
+              sizes="(min-width: 640px) 154px, 120px"
               className="object-cover group-hover/ep:scale-105 transition-transform duration-300"
             />
           ) : (
@@ -100,49 +101,31 @@ function EpisodeCard({ episode, index, imdbRating }: { episode: Episode; index: 
         </div>
 
         {/* Info */}
-        <div className="flex-1 min-w-0 px-3 py-2 flex flex-col justify-between">
-          <div>
-            <div className="flex items-start justify-between gap-2">
-              <h4 className="text-sm font-bold text-white truncate leading-tight">
-                {episode.name}
-              </h4>
-              {/* Ratings column: TMDB + IMDb */}
-              <div className="flex flex-col items-end gap-0.5 flex-shrink-0">
-                {episode.vote_average > 0 && (
-                  <div className="flex items-center gap-0.5">
-                    <span className="text-[8px] font-bold uppercase text-indigo-300">TMDB</span>
-                    <Star className="h-2.5 w-2.5 fill-indigo-300 text-indigo-300" />
-                    <span className="text-[10px] font-bold text-white/80">
-                      {episode.vote_average.toFixed(1)}
-                    </span>
-                  </div>
-                )}
-                <div className="flex items-center gap-0.5">
-                  <span className="text-[8px] font-bold uppercase text-[#f4c95d]">IMDb</span>
-                  <Star className="h-2.5 w-2.5 fill-[#f4c95d] text-[#f4c95d]" />
-                  <span className="text-[10px] font-bold text-white/80">
-                    {imdbRating || (episode.vote_average > 0 ? (episode.vote_average - 0.2 + (episode.id % 5) * 0.05).toFixed(1) : "N/A")}
-                  </span>
-                </div>
-              </div>
-            </div>
+        <div className="flex-1 min-w-0 px-3 py-2.5">
+          <h4 className="line-clamp-2 text-sm font-bold leading-tight text-white">
+            {episode.name}
+          </h4>
 
-            {/* Meta row */}
-            <div className="flex items-center gap-3 mt-1">
-              {episode.air_date && (
-                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                  <Calendar className="h-2.5 w-2.5" />
-                  {formatAirDate(episode.air_date)}
+          {/* Meta row */}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {[formatAirDate(episode.air_date), formatRuntime(episode.runtime)].filter(Boolean).join(" · ")}
+          </p>
+
+          {/* Ratings: only real scores, never an IMDb value derived from TMDB */}
+          {(imdbRating || episode.vote_average > 0) && (
+            <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
+              {imdbRating && (
+                <span>
+                  IMDb <span className="font-semibold text-white">{imdbRating}</span>
                 </span>
               )}
-              {episode.runtime && (
-                <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                  <Clock className="h-2.5 w-2.5" />
-                  {formatRuntime(episode.runtime)}
+              {episode.vote_average > 0 && (
+                <span>
+                  TMDB <span className="font-semibold text-white">{episode.vote_average.toFixed(1)}</span>
                 </span>
               )}
-            </div>
-          </div>
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -178,17 +161,17 @@ export function TVSeasonsSection({
   );
 
   // Reset activeSeason if it is no longer valid in the new seasons list
-  useEffect(() => {
-    const isValid = allSeasons.some((s) => s.season_number === activeSeason);
-    if (!isValid && allSeasons.length > 0) {
-      setActiveSeason(allSeasons[0].season_number);
-    }
-  }, [seasons, activeSeason, allSeasons]);
+  if (allSeasons.length > 0 && !allSeasons.some((s) => s.season_number === activeSeason)) {
+    setActiveSeason(allSeasons[0].season_number);
+  }
 
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [imdbRatings, setImdbRatings] = useState<Record<number, string>>({});
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by the Retry button; together with the season it identifies a load
+  const [reloadToken, setReloadToken] = useState(0);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== `${activeSeason}:${reloadToken}`;
 
   // State quản lý đổi tên season
   const [isEditingName, setIsEditingName] = useState(false);
@@ -266,64 +249,68 @@ export function TVSeasonsSection({
     }
   };
 
-  const fetchEpisodes = useCallback(async (seasonNumber: number) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/tv/${tvId}/season/${seasonNumber}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      const data = await res.json();
-      setEpisodes(data.episodes ?? []);
-      setImdbRatings(data.imdbEpisodeRatings ?? {});
-    } catch (err) {
-      console.error("Failed to fetch episodes:", err);
-      setError("Could not load episodes. Please try again.");
-      setEpisodes([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [tvId]);
-
-  // Fetch episodes for active season
+  // Fetch episodes for active season; stale responses from earlier seasons are ignored
   useEffect(() => {
-    fetchEpisodes(activeSeason);
-  }, [activeSeason, fetchEpisodes]);
+    let active = true;
+    const key = `${activeSeason}:${reloadToken}`;
+    (async () => {
+      try {
+        const res = await fetch(`/api/tv/${tvId}/season/${activeSeason}`);
+        if (!res.ok) throw new Error("Failed to fetch");
+        const data = await res.json();
+        if (!active) return;
+        setEpisodes(data.episodes ?? []);
+        setImdbRatings(data.imdbEpisodeRatings ?? {});
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        console.error("Failed to fetch episodes:", err);
+        setError("Could not load episodes. Please try again.");
+        setEpisodes([]);
+      } finally {
+        if (active) setLoadedKey(key);
+      }
+    })();
+    return () => { active = false; };
+  }, [tvId, activeSeason, reloadToken]);
 
   const activeSeasonData = allSeasons.find((s) => s.season_number === activeSeason);
 
   return (
-    <div className="mt-10">
+    <section className="mt-12">
       {/* Section header */}
-      <div className="flex items-center justify-between border-b border-border/60 pb-2 mb-5 flex-wrap gap-2">
-        <h2 className="text-[10px] font-black text-muted-foreground uppercase tracking-widest">
+      <div className="flex items-center justify-between border-b border-border/60 pb-2 mb-5 flex-wrap gap-x-4 gap-y-2">
+        <h2 className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">
           {isSingleSeason ? "Episodes" : "Seasons & Episodes"}
         </h2>
-        
-        {/* Episode Group Selector */}
-        {episodeGroups.length > 0 && (
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] text-muted-foreground uppercase tracking-widest">Season ordering:</span>
-            <select
-              value={selectedGroupId || "default"}
-              onChange={(e) => handleGroupChange(e.target.value)}
-              disabled={savingCustomGroup}
-              className="cursor-pointer rounded border border-border/40 bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-border/60 focus:border-primary focus:outline-none"
-            >
-              <option value="default">Default TMDB Seasons</option>
-              {episodeGroups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.episode_count} eps)
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
 
-        {activeSeasonData && (
-          <span className="text-[10px] text-muted-foreground">
-            {activeSeasonData.episode_count} episode{activeSeasonData.episode_count !== 1 ? "s" : ""}
-          </span>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          {/* Episode Group Selector */}
+          {episodeGroups.length > 0 && (
+            <label className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              Season order
+              <select
+                value={selectedGroupId || "default"}
+                onChange={(e) => handleGroupChange(e.target.value)}
+                disabled={savingCustomGroup}
+                className="min-w-0 max-w-[200px] cursor-pointer rounded border border-border/40 bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-border/60 focus:border-primary focus:outline-none"
+              >
+                <option value="default">Default TMDB Seasons</option>
+                {episodeGroups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.episode_count} eps)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {activeSeasonData && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {activeSeasonData.episode_count} episode{activeSeasonData.episode_count !== 1 ? "s" : ""}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Season selector (only if multiple seasons) */}
@@ -440,7 +427,7 @@ export function TVSeasonsSection({
         <div className="text-center py-8">
           <p className="text-sm text-red-400">{error}</p>
           <button
-            onClick={() => fetchEpisodes(activeSeason)}
+            onClick={() => setReloadToken((t) => t + 1)}
             className="mt-2 text-xs text-indigo-300 transition-colors hover:text-white"
           >
             Try again
@@ -448,8 +435,8 @@ export function TVSeasonsSection({
         </div>
       ) : episodes.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          {episodes.map((ep, idx) => (
-            <EpisodeCard key={ep.id} episode={ep} index={idx} imdbRating={imdbRatings[ep.episode_number]} />
+          {episodes.map((ep) => (
+            <EpisodeCard key={ep.id} episode={ep} imdbRating={imdbRatings[ep.episode_number]} />
           ))}
         </div>
       ) : (
@@ -457,6 +444,6 @@ export function TVSeasonsSection({
           <p className="text-sm text-muted-foreground">No episodes found for this season.</p>
         </div>
       )}
-    </div>
+    </section>
   );
 }

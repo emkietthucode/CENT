@@ -26,6 +26,7 @@ interface TMDBImageItem {
   height: number;
   vote_average: number;
   vote_count: number;
+  iso_639_1?: string | null;
 }
 
 export function ArtworkCustomizer({
@@ -48,6 +49,16 @@ export function ArtworkCustomizer({
   const [selectedPoster, setSelectedPoster] = useState<string | null>(currentPosterPath);
   const [selectedBackdrop, setSelectedBackdrop] = useState<string | null>(currentBackdropPath);
 
+  // Start each opening from the saved values
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setSelectedPoster(currentPosterPath);
+      setSelectedBackdrop(currentBackdropPath);
+    }
+  }
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -56,13 +67,13 @@ export function ArtworkCustomizer({
       try {
         const res = await fetch(`/api/media/${mediaType}/${tmdbId}/images`);
         if (!res.ok) throw new Error("Failed to fetch images");
-        const data = await res.json();
+        const data: { original_language?: string; posters?: TMDBImageItem[]; backdrops?: TMDBImageItem[] } = await res.json();
         
         const origLang = data.original_language || "";
         
         // Sort posters: matching original language first, then English/textless, then others.
         // Within each tier, sort by popularity score (vote_average * vote_count).
-        const sortedPosters = (data.posters || []).sort((a: any, b: any) => {
+        const sortedPosters = (data.posters || []).sort((a, b) => {
           const aIsOrig = a.iso_639_1 === origLang;
           const bIsOrig = b.iso_639_1 === origLang;
           if (aIsOrig && !bIsOrig) return -1;
@@ -79,7 +90,7 @@ export function ArtworkCustomizer({
         });
 
         const sortedBackdrops = (data.backdrops || []).sort(
-          (a: any, b: any) => (b.vote_average * b.vote_count) - (a.vote_average * a.vote_count)
+          (a, b) => (b.vote_average * b.vote_count) - (a.vote_average * a.vote_count)
         );
 
         // Limit to max 19 posters and max 20 backdrops
@@ -93,11 +104,8 @@ export function ArtworkCustomizer({
       }
     }
 
-    // Initialize states with current values
-    setSelectedPoster(currentPosterPath);
-    setSelectedBackdrop(currentBackdropPath);
     fetchImages();
-  }, [isOpen, tmdbId, mediaType, currentPosterPath, currentBackdropPath]);
+  }, [isOpen, tmdbId, mediaType]);
 
   const handleSave = async () => {
     setSaving(true);

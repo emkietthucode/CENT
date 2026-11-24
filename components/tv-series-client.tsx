@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import Link from "next/link";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { MovieGrid, MovieCard } from "@/components/movie-grid";
@@ -65,29 +64,31 @@ export function TVSeriesClient({
       const params = new URLSearchParams(window.location.search);
       const queryParam = params.get("search");
       if (queryParam) {
+        // Reading the URL is a one-time sync from an external source after hydration.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setSearchQuery(queryParam);
         window.history.replaceState({}, document.title, window.location.pathname);
       }
     }
   }, []);
 
-  // ── Load Trending Data ──
-  useEffect(() => {
-    if (timeWindow === "week" && trendingMovies === initialTrending) return;
-
-    const loadTrending = async () => {
-      setLoadingTrending(true);
-      try {
-        const fetched = await fetchTrendingTV(timeWindow);
-        setTrendingMovies(fetched);
-      } catch (err) {
-        console.error("Failed to load trending TV data:", err);
-      } finally {
-        setLoadingTrending(false);
-      }
-    };
-    loadTrending();
-  }, [timeWindow, initialTrending]);
+  // ── Load Trending Data khi Tab (Today / This Week) thay đổi ──────────────────
+  // Request counter ignores responses for tabs the user has already left.
+  const trendingRequest = useRef(0);
+  const selectTimeWindow = async (next: "day" | "week") => {
+    if (next === timeWindow) return;
+    setTimeWindow(next);
+    const requestId = ++trendingRequest.current;
+    setLoadingTrending(true);
+    try {
+      const fetched = await fetchTrendingTV(next);
+      if (requestId === trendingRequest.current) setTrendingMovies(fetched);
+    } catch (err) {
+      console.error("Failed to load trending TV data:", err);
+    } finally {
+      if (requestId === trendingRequest.current) setLoadingTrending(false);
+    }
+  };
 
   // ── Load Top Rated Data ──
   useEffect(() => {
@@ -105,7 +106,7 @@ export function TVSeriesClient({
         const withImdb = await Promise.all(
           fetched.map(async (m) => {
             const y = m.release_date ? parseInt(m.release_date.substring(0, 4)) : null;
-            const data = await getOmdbData(m.id, m.title, y, "tv", String(m.vote_average));
+            const data = await getOmdbData(m.id, m.title, y, "tv");
             const ratingStr = data && data.imdbRating && data.imdbRating !== "N/A" ? data.imdbRating : String(m.vote_average);
             const rating = parseFloat(ratingStr) || 7.5;
             return { ...m, imdbRating: rating };
@@ -124,30 +125,29 @@ export function TVSeriesClient({
     loadTopRated();
   }, [topRatedYear, initialTopRated]);
 
-  // ── Load Latest by Country ──
-  useEffect(() => {
-    if (latestCountry === "china" && latestMovies === initialLatestChina) return;
-
-    const loadLatest = async () => {
-      setLoadingLatest(true);
-      try {
-        const fetched = await fetchLatestTVByCountry(latestCountry);
-        setLatestMovies(fetched);
-      } catch (err) {
-        console.error("Failed to load latest TV shows by country:", err);
-      } finally {
-        setLoadingLatest(false);
-      }
-    };
-    loadLatest();
-  }, [latestCountry, initialLatestChina]);
+  // ── Load Latest by Country ──────────────────────────────────────────
+  const latestRequest = useRef(0);
+  const selectLatestCountry = async (next: "china" | "korea" | "japan") => {
+    if (next === latestCountry) return;
+    setLatestCountry(next);
+    const requestId = ++latestRequest.current;
+    setLoadingLatest(true);
+    try {
+      const fetched = await fetchLatestTVByCountry(next);
+      if (requestId === latestRequest.current) setLatestMovies(fetched);
+    } catch (err) {
+      console.error("Failed to load latest TV shows by country:", err);
+    } finally {
+      if (requestId === latestRequest.current) setLoadingLatest(false);
+    }
+  };
 
   // ── Realtime Search ──
+  // An empty query shows no results without clearing state in the effect
+  const hasSearchQuery = searchQuery.trim().length > 0;
+  const visibleSearchResults = hasSearchQuery ? searchResults : [];
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      return;
-    }
+    if (!hasSearchQuery) return;
 
     const timeout = setTimeout(async () => {
       setLoadingSearch(true);
@@ -163,7 +163,7 @@ export function TVSeriesClient({
     }, 400);
 
     return () => clearTimeout(timeout);
-  }, [searchQuery]);
+  }, [searchQuery, hasSearchQuery]);
 
   const handleScroll = (ref: React.RefObject<HTMLDivElement | null>, direction: "left" | "right") => {
     if (ref.current) {
@@ -223,20 +223,20 @@ export function TVSeriesClient({
               <h1 className="text-lg font-medium text-white">
                 {loadingSearch
                   ? `Searching for "${searchQuery}"...`
-                  : searchResults.length > 0
+                  : visibleSearchResults.length > 0
                   ? `Results for "${searchQuery}"`
                   : `No results found for "${searchQuery}"`}
               </h1>
-              {!loadingSearch && searchResults.length > 0 && (
+              {!loadingSearch && visibleSearchResults.length > 0 && (
                 <span className="text-sm text-muted-foreground">
-                  {searchResults.length} {searchResults.length === 1 ? "result" : "results"}
+                  {visibleSearchResults.length} {visibleSearchResults.length === 1 ? "result" : "results"}
                 </span>
               )}
             </div>
             {loadingSearch ? (
               <MovieGrid movies={[]} loading={true} />
             ) : (
-              searchResults.length > 0 && <MovieGrid movies={searchResults} />
+              visibleSearchResults.length > 0 && <MovieGrid movies={visibleSearchResults} />
             )}
           </div>
         ) : (
@@ -252,7 +252,7 @@ export function TVSeriesClient({
                 {/* Capsules Toggles: Today / This Week */}
                 <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
-                    onClick={() => setTimeWindow("day")}
+                    onClick={() => selectTimeWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "day"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -262,7 +262,7 @@ export function TVSeriesClient({
                     Today
                   </button>
                   <button
-                    onClick={() => setTimeWindow("week")}
+                    onClick={() => selectTimeWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "week"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -486,7 +486,7 @@ export function TVSeriesClient({
                 {/* Capsules Toggles: China / Korea / Japan */}
                 <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
-                    onClick={() => setLatestCountry("china")}
+                    onClick={() => selectLatestCountry("china")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "china"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -496,7 +496,7 @@ export function TVSeriesClient({
                     China
                   </button>
                   <button
-                    onClick={() => setLatestCountry("korea")}
+                    onClick={() => selectLatestCountry("korea")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "korea"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -506,7 +506,7 @@ export function TVSeriesClient({
                     Korea
                   </button>
                   <button
-                    onClick={() => setLatestCountry("japan")}
+                    onClick={() => selectLatestCountry("japan")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "japan"
                         ? "bg-primary/15 text-primary font-extrabold shadow"

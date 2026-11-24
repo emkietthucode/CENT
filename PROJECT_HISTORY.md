@@ -8,6 +8,119 @@ _Last synced with code: 2026-08-24_
 
 ## Change History Log
 
+### 2026-11-25 — Scheduled Telegram photo alerts, starred daily artists, and cleaner /music UI
+- **Daily starred + weekly per-type cron schedule:** switched `vercel.json` to a single daily 13:00 VN (`0 6 * * *` UTC) cron that runs starred artists (`is_starred = true`) every day plus type-specific weekly windows (Wed: `JPOP`, Fri: `KPOP`/`USUK`, Sat: `VPOP`/`RAP`), with optional `?all=true`, `?type=`, and `?starred=true` overrides. Added rerunnable `supabase-music-starred.sql` migration and `is_starred` PATCH support (with graceful read fallback if the column is not yet applied).
+- **Rich Telegram photo alerts (`lib/telegram-server.ts`):** sends release cover art via `sendPhoto` / `sendMediaGroup` (with automatic `sendMessage` fallback), groups alerts per artist type, demotes remix/version/live/instrumental releases to the end, prioritizes starred and higher-follower artists first, and caps at 10 artists per type.
+- **`/music` UI cleanup:** removed Grid View and view toggle, converted the Type filter into button tabs matching Status tabs, hid auto-fetched artist genre tags on `/music` and `/music/[id]`, and added ⭐ Daily Alert toggles on both views.
+- **Separate 5-day type schedule, compact stats bar, Spotify-style discography, 30s audio previews & CENT Playlists:** split weekly cron into 5 separate days (Mon `RAP`, Wed `JPOP`, Fri `KPOP`, Sat `USUK`, Sun `VPOP`, plus daily starred), centered and widened `/music` Table View (`max-w-[1440px]`), replaced the 5-card stats grid with a compact single-strip header + multi-segment bar, rebuilt `/music/[id]` into a Spotify-style discography list with on-demand Deezer tracklists and 30s MP3 highlight playback (`components/music-preview-player.tsx`, `/api/music/tracks`), and added type-based CENT Playlists (`supabase-music-playlists.sql`, `/api/music/playlists`, `/music/playlists`).
+
+### 2026-11-24 — Fix /music bugs, clear music lint, and harden music sync/UI
+- **Lint & API hardening:** cleared all remaining ESLint `no-explicit-any` errors across `app/music/page.tsx`, `app/api/music/artist/[id]/route.ts`, and `lib/spotify-server.ts`. Added UUID validation (`isUuid`) to `PATCH`/`DELETE /api/music/follow`, `GET`/`DELETE /api/music/artist/[id]`, and `POST /api/music/sync`, and replaced raw error messages in `/api/music/artist/[id]` with generic responses.
+- **Release sorting & sync correctness:** added `nullsFirst: false` to Postgres `release_date DESC` queries in `lib/music-server.ts`, normalized partial release dates with deterministic comparisons in `lib/music-server.ts` and `lib/musicbrainz-server.ts`, preserved existing Spotify metadata during `latestOnly` MusicBrainz sync by looking up an exact `(artist_id, title, type, year)` match before upserting, set `tracked_at` to `null` when adding untracked artists, set `latest_release_checked_at` on MusicBrainz artist adds, and always reconcile tracked status on single-artist sync.
+- **Dashboard & artist detail UI:** linked artist names in Grid View to `/music/[id]`, displayed persisted `tracked_release_type` and `tracked_release_year` on the Track Playlist button before discography is loaded, surfaced delete errors, reset Add Artist modal state consistently and kept newly added artists alphabetically sorted, and added Artist Type editing plus tracked-release highlighting and selection on `/music/[id]`.
+- **Dev memory stability:** disabled `experimental.turbopackFileSystemCacheForDev` in `next.config.mjs` to prevent `.next/dev` cache growth (>1 GB) and heavy compaction memory spikes on Windows during `npm run dev`.
+- **Deezer-first catalog, streaming Sync All, toasts, and /music cleanup:** switched all artist search, add (`dz_<id>`), and primary sync to Deezer's public API (`lib/deezer-server.ts`, with 120ms request spacing and 429/quota retry) while keeping MusicBrainz as fallback for legacy artists. Artist avatars prioritize preserving existing Spotify CDN images, then Spotify oEmbed (when a Spotify ID/URL is present), then Deezer CDN. Added NDJSON streaming progress to `POST /api/music/sync` (`{ stream: true }`) with a live progress bar in `/music`, moved sync/track/delete/type feedback to bottom-right `sonner` toasts, and removed dead music code (`saveArtistReleasesToDB`, `saveLatestArtistReleaseToDB`, legacy CSV parsers, 403 Spotify catalog functions, unused `searchMusicBrainzArtists`, and unused types).
+- **Tracked release race fix & cleaner artist header:** `reconcileTrackedReleaseStatus` now always reads fresh `tracked_release_id` and `tracked_release_title` from Supabase (preventing long-running `Sync All` from overwriting user tracking changes made mid-sync, and preserving legacy `tracked_release_title` rows). Removed the Spotify logo button next to artist names on `/music` and `/music/[id]`.
+- **Instant Track Playlist covers on F5:** `getFollowedArtists` now performs one lightweight primary-key `IN (...)` lookup on `artist_releases` for `tracked_release_id`s to attach `tracked_release_cover_url` without joining full discographies, so Track Playlist thumbnails render immediately on reload.
+- **Weekly cron & Telegram new-release alerts:** updated `vercel.json` cron to weekly (`0 6 * * 1`), set `maxDuration = 60` on `/api/music/sync`, moved `Sync All` live progress into an in-place updating `sonner` toast (no inline layout shift), and added `lib/telegram-server.ts`. When sync discovers a new release for an artist whose status was `done` and transitions it to `in_progress`, CENT sends a grouped Telegram alert via `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (skipping `to_do` and already `in_progress` artists).
+
+### 2026-11-04 — Exact IMDb matching, poster badges, pre-music cleanup
+- **Wrong OMDb matches:** OMDb's title search returns the closest record, so "Schindler's List" and "Se7en" matched other titles with no rating, and some films showed another title's score. `lib/ratings-server.ts` and the TV season route now look up by TMDB's `imdb_id`; title search is used only when TMDB has no ID, and its result is kept only if the title is the same. Wrong entries already cached expire within 7 days.
+- **Poster badges (`MovieCard`):** all badges share one shape. Type is a neutral chip, the logged badge uses the primary color, and a new `rank` prop replaces the type chip on Top 250 instead of an overlapping circle.
+- **Toasts:** mounted the `sonner` `Toaster` in `app/layout.tsx`. It was missing, so `toast` calls from the artwork customizer and the seasons section showed nothing.
+- **Cleanup:** removed the unused `TMDBPersonMovieCredit` type, a stale `.gitignore` entry for the deleted scraper, `scratch/` (one-off patch scripts and research files), stale `tsconfig.*-check*.tsbuildinfo`, and the empty `postman/` and `.cache/` folders.
+
+### 2026-11-04 — Remove unused IMDb scraper
+- Deleted `scripts/fetch_imdb.py` and removed the Python scraper from `CLAUDE.md`, `AGENTS.md` and the `change-media-feature` skills, which now name Agregarr as the IMDb fallback. Removed leftover OPhim references from the architecture snapshot.
+
+### 2026-11-04 — Agregarr rating fallback and OMDb key rotation
+- `lib/omdb-server.ts` calls OMDb with `OMDB_API_KEY`, then `OMDB_API_KEY_2ND` and `OMDB_API_KEY_3RD`. A key that returns 401 or a limit error is skipped for an hour. `lib/ratings-server.ts` and the TV season route both use it. `scripts/update-top-imdb.mjs` still uses the first key only.
+- When OMDb has no IMDb score, `lib/ratings-server.ts` now asks Agregarr by IMDb ID (from OMDb, otherwise TMDB's `external_ids`) and fills `imdbRating` and `imdbVotes`, marked `source: "agregarr"`. Rotten Tomatoes and Metacritic still come from OMDb only.
+- The Python scraper is out of the pipeline because IMDb answers it with HTTP 403. `scripts/fetch_imdb.py` remains in the repo, unused. The `tmdbRating` parameter, which only served the scraper, was removed.
+- TasteDive (recommendations, no scores) and Watchmode (own scores, no IMDb score) were reviewed and not adopted.
+
+### 2026-11-04 — Redesign movie and TV detail pages
+- `app/movie/[id]/page.tsx` and `app/tv/[id]/page.tsx` now only load data and render a shared `components/media-detail/media-detail-view.tsx`, so both pages use the same layout: poster, info, then log box on desktop, stacked on phones and tablets.
+- `components/media-detail/media-ratings.tsx` replaces the four differently styled rating cards with one strip: source, score, a bar on a common 0-100 scale, and votes or verdict. Sources without a score are left out.
+- Phones now show the poster, and the movie page has its log box there. The TV page renders one `MovieLogBox` instead of a desktop and a mobile instance.
+- Crew and details share one row style, every crew member links to their person page, repeated crew are merged, and TV separates "Created by" from "Director".
+- **Episode ratings:** removed an IMDb value computed from the TMDB score when no real rating existed. Episodes now show only real scores.
+
+### 2026-11-04 — First live Top 250 generation
+- `lib/top-imdb-data.json` now holds the first list generated from live TMDB and OMDb data, replacing the previous data.
+- `scripts/update-top-imdb.mjs` also excludes movies whose OMDb genre includes Documentary, matching `isTheatricalFeatureFilm`. TMDB tags some of these only as Music, which let a concert film through.
+- The two movies this rule catches (*Bo Burnham: Inside*, *Taylor Swift: The Eras Tour*) were removed from the generated file, leaving 248 entries until the next full run refills the list to 250.
+- Verified against the real Supabase project and live OMDb: diary, watchlist, movie pages and ratings load. The GitHub workflow and its secrets are still unverified.
+
+### 2026-11-04 — Split diary and log modal, automate Top 250 list
+- **`components/diary-section.tsx`** (about 1270 → 145 lines) now composes `components/diary/`: `diary-csv.ts`, `use-diary-enrichment.ts`, `use-diary-filters.ts`, `diary-filters-bar.tsx`, `diary-table.tsx`, `diary-table-cells.tsx`, `diary-poster-thumb.tsx`, `diary-dialogs.tsx`. Seven identical select blocks became one `FilterSelect`; the month badge is computed without mutating a render variable.
+- **`components/log-modal.tsx`** (about 725 → 440 lines) keeps state and saving; `components/log/` holds `load-media.ts`, `star-rating.tsx`, `log-search-step.tsx` and `log-entry-step.tsx`. Fixed a spinner left running when the modal closed during a detail request, a regression from the earlier effect refactor.
+- **Top 250 data:** the list moved to `lib/top-imdb-data.json`, served through server-only `getTopIMDBMovies()`, so it is no longer in client JavaScript (the home page sends only 10 movies). `scripts/update-top-imdb.mjs` replaces the deleted `scratch/generate_top_imdb.js`: it links TMDB top-rated movies to OMDb by exact `imdb_id`, requires a real rating and 25,000 votes, excludes documentaries and shorts, ranks with the IMDb Top 250 formula, and keeps the current file on any failure. `.github/workflows/update-top-imdb.yml` runs it monthly and needs repository secrets `TMDB_API_KEY` and `OMDB_API_KEY`. This is a computed approximation, not IMDb's official chart. The committed JSON is still the previous data until the first run.
+- Verified with a local mock Supabase and real TMDB: diary filters, sort, search, edit, delete, inline rating/like, new TV log and Top 250 infinite scroll. The generator was tested with mocked OMDb only, because `OMDB_API_KEY` is not set locally. The configured Supabase host currently does not resolve (`ENOTFOUND`).
+- Removed root `C.svg`, a byte-identical copy of the logo in use at `public/logo.svg`.
+
+### 2026-11-04 — Harden ratings pipeline and clear non-music lint
+- **Command injection fixed:** the Python IMDb scraper now runs through `execFile` with an argument array instead of a shell string, so titles from `/api/omdb` cannot execute commands (verified with POSIX `$(...)` and Windows `" & ..."` payloads). `/api/omdb` validates `tmdbId`, `mediaType`, `year`, `tmdbRating` and title length.
+- **No mislabelled IMDb scores:** scraper results flagged `fallback` (the TMDB score echoed back when IMDb is unreachable; IMDb currently answers HTTP 403) are ignored instead of being saved as IMDb ratings.
+- **Hardcoded keys removed:** the TMDB and OMDb fallback keys are gone from `lib/tmdb.ts`, `lib/ratings-server.ts`, the TV season route and `diary-section.tsx`. OMDb is skipped with a warning when `OMDB_API_KEY` is missing. The removed keys remain in git history and should be rotated.
+- **Ratings cache keyed by media type:** local file and browser caches use `${media_type}-${tmdb_id}` (legacy entries are accepted only when their media type matches); the unique-per-`tmdb_id` Supabase row is ignored on a media-type mismatch. Country is replaced from TMDB once and marked `countrySource: "tmdb"`, avoiding a TMDB request on every cache hit. Local cache writes are atomic (temp file + rename).
+- **Route hardening:** media image/customize and TV season routes validate IDs and bodies (zod for customization) and return generic error messages.
+- **Lint/type cleanup (music excluded):** replaced `any` with TMDB/OMDb types, removed unused code, and replaced synchronous effect state updates with render-time prop sync, derived state, `useSyncExternalStore` (`hooks/use-is-client.ts`, `hooks/use-mobile.ts`) or event handlers (home/TV tab switching, with stale-response guards). Episode loading ignores stale season responses. Remaining lint errors are only in music files.
+- **Config:** `tsconfig.json` excludes `UI_sample` and `scratch`; the no-op `proxy.ts` was removed; `.gitignore` had a UTF-16 `.cache/` entry that never applied and is now plain text. `/diary`, `/watchlist`, `/tools` and `/top-250-imdb` use `metadata` titles via thin server pages. Added root `app/not-found.tsx` and `app/error.tsx`. The home page no longer fetches an unused TMDB top-rated list.
+- **Organization pass:** shared helpers now live in one place: `episodeGroupToSeasons` and `getSeasonReleaseYear` in `lib/tmdb.ts`, `toTMDBMovie` in `lib/top-imdb-data.ts`, `STAR_PATH` in `components/star-path.ts`, and diary dates use `formatDate` from `lib/utils.ts`. Removed dead code (`fetchTopRated`, `normalizeRating`, `getOrderedScores`, `isMovieLogged`, two unused date converters) and unused files (`components/theme-provider.tsx`, duplicate `components/ui/use-toast.ts` and `components/ui/use-mobile.tsx`).
+
+### 2026-10-19 — Restore ESLint and verify hydration source
+- Added ESLint 9 with the Next.js 16 flat config, excluding generated files and prototype directories. The music files touched in this work lint clean; full-project lint remains red on pre-existing rules in legacy media and UI code.
+- Replaced `/music`'s mount-state effect with `useSyncExternalStore`, preserving server/client initial markup without a synchronous effect update. Music follow routes now use a concrete Spotify release type and generic error responses.
+- Verified the reported hydration warning diff contains only `bis_skin_checked`, injected after server rendering; the served HTML has no such attribute. App-level suppression was not expanded because it would hide unrelated hydration faults.
+
+### 2026-10-19 — Keep MusicBrainz and Spotify artist sources linked
+- Artist lookup retains the exact Spotify profile URL associated with the MusicBrainz artist ID. Spotify oEmbed is the preferred image source; Spotify Web API and linked Wikidata/Wikimedia are fallbacks. Only the image URL is persisted, and manual sync can replace an older Wikimedia image without changing progress fields.
+- Verified the three recently added artists, JISOO, ROSÉ, and JENNIE, now have Spotify CDN artist images. The local Spotify Web API artist endpoint returned HTTP 403, while official oEmbed returned thumbnails.
+- Added Spotify's official white full-logo asset beside linked artist images and display Spotify thumbnails without cropping.
+- Kpop Wiki/Fandom API returned HTTP 403 in the local environment, so it remains an optional reference rather than an automatic catalog source.
+
+### 2026-10-19 — Restore music artwork and cache artist search
+- New and manually synced MusicBrainz artists resolve images from an exact Wikidata relation and Wikimedia Commons, then from an exact Spotify relation when available; the URL is persisted without changing user-managed fields.
+- Release groups use Cover Art Archive cover URLs, preserving existing Spotify covers. Broken or unavailable remote images fall back to a local icon.
+- Repeated artist searches reuse a bounded 15-minute server cache and browser session cache; the search response also provides private HTTP caching. No cookie or extra Supabase read is needed for search.
+
+### 2026-10-19 — Restore MusicBrainz search and migrate legacy music sync safely
+- MusicBrainz requests now use a repository-contact User-Agent by default, so search works without an extra environment variable. A configured `MUSICBRAINZ_USER_AGENT` still overrides it.
+- Sync resolves old Spotify artist IDs through exact MusicBrainz Spotify-URL relationships in batches, stores only verified MusicBrainz IDs, and no longer sends release requests to Spotify (which returned HTTP 403 in local verification).
+- Existing Spotify release IDs, cover art, track counts, dates, and tracked selection are preserved when an equivalent MusicBrainz release is linked. Older MusicBrainz catalog dates do not replace a newer stored latest release.
+- Sync reports unmatched artists and artists without eligible MusicBrainz releases. Local verification: search returned eight results; one artist sync retained its tracked release; full sync completed 30/32 matched artists with two unmatched and two without eligible releases.
+
+### 2026-10-19 — MusicBrainz catalog and lower Supabase I/O for /music
+- New artist search/add and release sync use MusicBrainz IDs and release groups. Existing Spotify artists keep their stored identities and Spotify sync; historical matching requires a separate migration. No tracked release is rewritten.
+- Added a rerunnable SQL migration for nullable MusicBrainz IDs, with setup guidance and a required identifying User-Agent.
+- Dashboard/refresh now load artist rows only; the release picker fetches one artist's discography on demand. Detail sync reuses its response rather than refetching.
+- Daily sync compares only the latest stored release, performs no write for unchanged data, and combines latest snapshot/status changes into one artist update. Full discography comparison remains limited to add/manual sync.
+- Artist adds are insert-only so a duplicate request cannot reset tracked progress or other user-managed fields.
+
+### 2026-09-17 — Standalone NguonC watch area
+- Added `/watch` for latest releases, title search and pagination, and `/watch/[slug]` for NguonC-only metadata and server/episode playback. Identity now uses the original provider slug; no TMDB lookup or title mapping participates in playback.
+- Removed playback from TMDB movie/TV details. Added Watch navigation and a dedicated watch header. Subtitles and local video are absent from this viewing flow.
+- Provider metadata is cached for 30 minutes with timeout/error states; streams are not proxied or stored in Supabase. Added reload and source-player fallback for unavailable embeds.
+
+### 2026-09-17 — Automatically load NguonC player
+- Detail players resolve the current title on mount and immediately load the unique exact NguonC match, with cancellation and retry handling. Removed manual Find sources search; ambiguous matches require confirmation to avoid playing a different title.
+- Removed local video inputs and object URLs. Kept local subtitle files and provider server/episode selection.
+- Existing detail routes currently carry TMDB IDs rather than NguonC slugs, so cached title resolution bridges these identifiers.
+
+### 2026-09-17 — On-demand movie/TV playback and dual subtitles
+- Added a bottom-of-detail player to existing movie and TV routes, with explicit NguonC title/server/episode selection and cached server-side metadata requests.
+- Supports provider embeds, native/HLS.js direct streams when available, and local video. Two independent English/Vietnamese/Korean SRT/VTT tracks render against video time with individual offsets and container fullscreen.
+- Added OpenSubtitles search/download endpoints using a server-only API key, explicit download actions, quota errors and local-file fallback. Embedded cross-origin players clearly explain that external dual subtitles cannot synchronize.
+- No database or media-storage writes; documented API setup and external-player constraints in `WATCH_SETUP.md`.
+
+### 2026-09-12 — Reduce Supabase Disk IO from daily music sync
+- **Latest-only cron:** the daily job fetches only Spotify's first page of newest candidates, reads one newest stored release per artist, and writes at most one release when that snapshot differs. Full discography sync is now limited to Add Artist and explicit manual sync.
+- **Diff-only release writes:** daily Spotify sync compares stored release snapshots and only upserts new or changed rows; unchanged discographies now produce zero `artist_releases` writes.
+- **Removed destructive write amplification:** an upsert error no longer deletes and reinserts an artist's complete catalogue, protecting both Disk IO and tracked release references.
+- **Smaller sync reads:** background sync no longer joins every release onto every followed artist, status reconciliation reads only artist metadata plus the newest release ID, and batch responses no longer serialize full catalogues.
+- **Targeted index:** added a rerunnable `(artist_id, release_date DESC)` index migration for newest-release lookups.
+
 ### 2026-08-30 — Hidden artist type field and production music sync readiness
 - **Cleaner library views:** removed the artist Type field from both table rows and grid cards while retaining the type filter and the required VPOP-default choice in Add Artist.
 - **Verified daily refresh:** `/api/music/sync` remains scheduled by `vercel.json` at 06:00 UTC daily; each run refreshes `artist_releases`, the latest-release snapshot, and automatic tracking status.
@@ -121,16 +234,15 @@ A **premium personal media tracker / catalog** (private, single-user app). It ag
 
 | Source | Used for | Key/env | Notes |
 |---|---|---|---|
-| **TMDB** | Movie/TV/person metadata, images | `NEXT_PUBLIC_TMDB_API_KEY` (hardcoded fallback in `lib/tmdb.ts`) | Native-language poster resolution logic |
-| **OMDb** | IMDb / RT / Metacritic ratings | `OMDB_API_KEY` (fallback `7d5469f2`) | Cached 7 days |
-| **OPhim** (`ophim1.com`) | Secondary IMDb score + VN film meta | none | Fuzzy title/year/tmdb match scoring |
+| **TMDB** | Movie/TV/person metadata, images | `NEXT_PUBLIC_TMDB_API_KEY` (required, no fallback) | Native-language poster resolution logic |
+| **OMDb** | IMDb / RT / Metacritic ratings | `OMDB_API_KEY`, optional `OMDB_API_KEY_2ND`, `OMDB_API_KEY_3RD` (OMDb skipped if none set) | Cached 7 days, keyed by media type + TMDB ID; next key used when one runs out |
 | **OTruyen** (`otruyenapi.com`) | Comics search / detail / chapters | none | Clean-catalog genre filter |
 | **MusicBrainz** | Latest release resolution (primary) | UA string | Disambiguation ranking |
 | **Spotify** | Latest release fallback + artist name | `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` | Client-credentials flow |
-| **Python IMDb scraper** | Last-resort IMDb rating | `scripts/fetch_imdb.py` | Called via `child_process.exec` |
+| **Agregarr** | IMDb rating and votes when OMDb has none | None (`api.agregarr.org`) | Serves IMDb's daily ratings dataset by IMDb ID; failures leave the IMDb score hidden |
 | **Supabase** | Persistence | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Static user id `FILMFAN_01`, open RLS |
 
-**Ratings pipeline priority** (`lib/ratings-server.ts`): local file cache → Supabase `omdb_cache` → OMDb API → OPhim → Python scraper. Display order (`lib/omdb.ts`): IMDb → RT → TMDB → Metacritic. Never fakes IMDb from TMDB.
+**Ratings pipeline priority** (`lib/ratings-server.ts`): local file cache → Supabase `omdb_cache` → OMDb API → Agregarr. Display order (`lib/omdb.ts`): IMDb → RT → TMDB → Metacritic. Never fakes IMDb from TMDB.
 
 ---
 
@@ -171,14 +283,12 @@ CEnt/
 ├─ lib/
 │  ├─ tmdb.ts                        # TMDB client, search, detail, native-poster resolution
 │  ├─ omdb.ts                        # OMDb parse + score ordering + client fetch (localStorage cache)
-│  ├─ ratings-server.ts             # Server ratings pipeline (cache→OMDb→OPhim→scraper)
-│  ├─ ophim.ts · otruyen.ts          # OPhim / OTruyen clients
+│  ├─ ratings-server.ts             # Server ratings pipeline (cache→OMDb→Agregarr)
 │  ├─ music.ts · music-releases.ts   # Music artist CRUD / latest-release resolver
 │  ├─ supabase.ts                    # Client + Diary/Watchlist/Customization CRUD
-│  ├─ top-imdb-data.ts · utils.ts
+│  ├─ top-imdb-data.ts + .json · utils.ts
 ├─ types/index.ts                    # All shared TS types (TMDB*, DiaryEntry, MusicArtist, …)
-├─ scripts/fetch_imdb.py             # Last-resort IMDb scraper (called by ratings-server)
-├─ scratch/                          # experiments (generate_top_imdb.js, rt html/svg)
+├─ scratch/                          # experiments (rt html/svg)
 ├─ UI_sample/                        # Reference/prototype UI (NOT the live app)
 ├─ public/                           # logo.svg, no-poster.svg
 ├─ postman/                          # Postman workspace (collections/envs/etc — currently empty)
@@ -206,7 +316,7 @@ CEnt/
 
 - **Bilingual code:** Comments/notes are often in **Vietnamese**; identifiers/UI in English.
 - **TV normalization:** TV responses are normalized to the `TMDBMovie` shape (`name→title`, `first_air_date→release_date`) via `normalizeTV()` in `lib/tmdb.ts`.
-- **Server vs client OMDb:** `lib/omdb.ts` = client-side (localStorage 7-day cache, hits `/api/omdb`). `lib/ratings-server.ts` = server pipeline (file + Supabase cache, scraper).
+- **Server vs client OMDb:** `lib/omdb.ts` = client-side (localStorage 7-day cache, hits `/api/omdb`). `lib/ratings-server.ts` = server pipeline (file + Supabase cache, Agregarr fallback).
 - **Images:** allowed remote hosts declared in `next.config.mjs`. `getPosterUrl()` handles TMDB relative paths, full URLs, data URLs, and local placeholders.
 - **No auth:** everything scoped to `STATIC_USER_ID = "FILMFAN_01"`.
 - **`UI_sample/`** is a prototype/reference — do **not** treat as production code.

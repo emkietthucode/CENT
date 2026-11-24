@@ -1,20 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchTVSeasonDetails } from "@/lib/tmdb";
+import { fetchIMDbId, fetchMovieDetails, fetchTVEpisodeGroupDetails, fetchTVSeasonDetails } from "@/lib/tmdb";
 import { supabase, STATIC_USER_ID } from "@/lib/supabase";
-
-const OMDB_API_KEY = process.env.OMDB_API_KEY || "7d5469f2";
+import { fetchOmdb } from "@/lib/omdb-server";
 
 async function fetchOmdbSeasonRatings(
+  tvId: number,
   showTitle: string,
   seasonNumber: number
 ): Promise<Record<number, string>> {
-  // OMDB supports ?t=ShowName&Season=X which returns all episode ratings at once
+  // OMDB returns all episode ratings of a season at once. The IMDb ID identifies the show
+  // exactly; the title is only for shows TMDB has no ID for.
   const ratings: Record<number, string> = {};
   try {
-    const url = `https://www.omdbapi.com/?apikey=${OMDB_API_KEY}&t=${encodeURIComponent(showTitle)}&Season=${seasonNumber}`;
-    const res = await fetch(url, { next: { revalidate: 86400 } });
-    if (!res.ok) return ratings;
-    const data = await res.json();
+    const imdbId = await fetchIMDbId(tvId, "tv").catch(() => null);
+    const data = await fetchOmdb<{
+      Response?: string;
+      Error?: string;
+      Episodes?: { Episode: string; imdbRating?: string }[];
+    }>({ ...(imdbId ? { i: imdbId } : { t: showTitle }), Season: String(seasonNumber) });
     if (data?.Response === "True" && data.Episodes && Array.isArray(data.Episodes)) {
       for (const ep of data.Episodes) {
         const epNum = parseInt(ep.Episode, 10);
@@ -31,15 +34,12 @@ async function fetchOmdbSeasonRatings(
 
 async function fetchShowTitle(tvId: string): Promise<string> {
   try {
-    const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY || "bc0891412903fa87995b94459b3cf9e6";
-    const url = `https://api.themoviedb.org/3/tv/${tvId}?api_key=${apiKey}&language=en-US`;
-    const res = await fetch(url, { next: { revalidate: 3600 } });
-    if (res.ok) {
-      const data = await res.json();
-      return data.name || data.original_name || "";
-    }
-  } catch {}
-  return "";
+    // Same request as the TV detail page, so it is normally served from the fetch cache.
+    const show = await fetchMovieDetails(tvId, "tv");
+    return show.title || show.original_title || "";
+  } catch {
+    return "";
+  }
 }
 
 export async function GET(
@@ -47,11 +47,13 @@ export async function GET(
   { params }: { params: Promise<{ id: string; seasonNumber: string }> }
 ) {
   const { id, seasonNumber } = await params;
-  const seasonNum = parseInt(seasonNumber, 10);
-
-  if (isNaN(seasonNum)) {
+  if (!/^\d{1,10}$/.test(id)) {
+    return NextResponse.json({ error: "Invalid TV ID" }, { status: 400 });
+  }
+  if (!/^\d{1,3}$/.test(seasonNumber)) {
     return NextResponse.json({ error: "Invalid season number" }, { status: 400 });
   }
+  const seasonNum = parseInt(seasonNumber, 10);
 
   try {
     const tvIdNum = parseInt(id, 10);
@@ -68,12 +70,11 @@ export async function GET(
     const seasonGroupId = customData?.season_group_id;
 
     if (seasonGroupId) {
-      const { fetchTVEpisodeGroupDetails } = await import("@/lib/tmdb");
       const groupDetails = await fetchTVEpisodeGroupDetails(seasonGroupId);
       const groups = groupDetails.groups || [];
       
       // Tìm nhóm season có order khớp với seasonNum hoặc theo thứ tự index
-      const targetGroup = groups.find((g: any) => g.order === seasonNum) || groups[seasonNum - 1];
+      const targetGroup = groups.find((g) => g.order === seasonNum) || groups[seasonNum - 1];
 
       if (!targetGroup) {
         return NextResponse.json({ error: "Season not found in episode group" }, { status: 404 });
@@ -87,7 +88,7 @@ export async function GET(
         season_number: seasonNum,
         air_date: targetGroup.air_date || (targetGroup.episodes?.[0]?.air_date || null),
         poster_path: targetGroup.poster_path || null,
-        episodes: (targetGroup.episodes || []).map((ep: any) => ({
+        episodes: (targetGroup.episodes || []).map((ep) => ({
           id: ep.id,
           name: ep.name,
           overview: ep.overview || "",
@@ -105,7 +106,7 @@ export async function GET(
       let imdbEpisodeRatings: Record<number, string> = {};
       const showTitle = await fetchShowTitle(id);
       if (showTitle) {
-        imdbEpisodeRatings = await fetchOmdbSeasonRatings(showTitle, seasonNum);
+        imdbEpisodeRatings = await fetchOmdbSeasonRatings(tvIdNum, showTitle, seasonNum);
       }
 
       return NextResponse.json({ ...mockSeasonDetail, imdbEpisodeRatings });
@@ -119,11 +120,11 @@ export async function GET(
 
     let imdbEpisodeRatings: Record<number, string> = {};
     if (showTitle) {
-      imdbEpisodeRatings = await fetchOmdbSeasonRatings(showTitle, seasonNum);
+      imdbEpisodeRatings = await fetchOmdbSeasonRatings(tvIdNum, showTitle, seasonNum);
     }
 
     return NextResponse.json({ ...data, imdbEpisodeRatings });
-  } catch (err: any) {
+  } catch (err) {
     console.error(`Failed to fetch season ${seasonNum} for TV ${id}:`, err);
     return NextResponse.json(
       { error: "Failed to fetch season details" },

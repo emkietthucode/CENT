@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
-import { getPosterUrl, getYear, formatCount } from "@/lib/tmdb";
+import { getPosterUrl, getYear } from "@/lib/tmdb";
 import { getOmdbData, parseOMDBRatings } from "@/lib/omdb";
 
 interface TMDBMovie {
@@ -349,7 +349,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 </span>
                 <select
                   value={mediaFilter}
-                  onChange={(e) => setMediaFilter(e.target.value as any)}
+                  onChange={(e) => setMediaFilter(e.target.value as typeof mediaFilter)}
                   className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
                   <option value="all" className="bg-background">
@@ -372,7 +372,7 @@ export default function PersonClient({ person, credits }: PersonClientProps) {
                 </span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                   className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
                   <option value="popularity" className="bg-background">
@@ -445,8 +445,7 @@ function PersonMovieCard({
         movie.id,
         movie.title,
         y,
-        movie.media_type ?? "movie",
-        tmdbRating
+        movie.media_type ?? "movie"
       );
       if (active && data) {
         setOmdbRatings(parseOMDBRatings(data));
@@ -456,7 +455,7 @@ function PersonMovieCard({
     return () => {
       active = false;
     };
-  }, [movie, tmdbRating]);
+  }, [movie]);
 
   return (
     <div className="flex flex-col h-full group/card">

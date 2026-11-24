@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 // Server Component — fetch TMDB data server-side to prevent hydration mismatch
 // and improve initial load performance
-import { fetchTrending, fetchNowPlaying, fetchTopRated, fetchLatestByCountry } from "@/lib/tmdb";
+import { fetchTrending, fetchNowPlaying, fetchLatestByCountry } from "@/lib/tmdb";
+import { getTopIMDBMovies } from "@/lib/top-imdb-data";
 import { HomeClient } from "@/components/home-client";
 
 export const metadata: Metadata = {
@@ -10,10 +11,9 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   // Fetch all lists in parallel
-  const [trending, nowPlaying, topRated, latestUSA] = await Promise.all([
+  const [trending, nowPlaying, latestUSA] = await Promise.all([
     fetchTrending().catch(() => []),
     fetchNowPlaying().catch(() => []),
-    fetchTopRated().catch(() => []),
     fetchLatestByCountry("usa").catch(() => []),
   ]);
 
@@ -21,7 +21,7 @@ export default async function HomePage() {
     <HomeClient
       initialTrending={trending}
       initialNowPlaying={nowPlaying}
-      initialTopRated={topRated}
+      initialTopRated={getTopIMDBMovies(10)}
       initialLatestUSA={latestUSA}
     />
   );

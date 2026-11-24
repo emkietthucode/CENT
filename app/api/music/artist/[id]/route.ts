@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getFollowedArtistById, deleteFollowArtist } from "@/lib/music-server";
+import { getFollowedArtistById, deleteFollowArtist, isUuid } from "@/lib/music-server";
 
 export async function GET(
   request: Request,
@@ -7,9 +7,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    if (!id) {
+    if (!isUuid(id)) {
       return NextResponse.json(
-        { success: false, error: "Artist ID is required" },
+        { success: false, error: "Invalid artist ID" },
         { status: 400 }
       );
     }
@@ -23,9 +23,10 @@ export async function GET(
     }
 
     return NextResponse.json({ success: true, data: artist });
-  } catch (error: any) {
+  } catch (error) {
+    console.error("[Music artist GET]", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Server error" },
+      { success: false, error: "Unable to load artist" },
       { status: 500 }
     );
   }
@@ -37,18 +38,19 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    if (!id) {
+    if (!isUuid(id)) {
       return NextResponse.json(
-        { success: false, error: "Artist ID is required" },
+        { success: false, error: "Invalid artist ID" },
         { status: 400 }
       );
     }
 
     const success = await deleteFollowArtist(id);
     return NextResponse.json({ success });
-  } catch (error: any) {
+  } catch (error) {
+    console.error("[Music artist DELETE]", error);
     return NextResponse.json(
-      { success: false, error: error?.message || "Server error" },
+      { success: false, error: "Unable to delete artist" },
       { status: 500 }
     );
   }

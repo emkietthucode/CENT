@@ -2,13 +2,38 @@ import "server-only";
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { STATIC_USER_ID } from "@/lib/supabase";
-import type { ArtistRelease, MusicArtist, MusicArtistType, NewMusicArtist, MusicArtistUpdate, MusicGender, MusicStatus, MusicReleaseType } from "@/types";
-import type { SpotifyReleaseItem } from "@/lib/spotify-server";
+import type { ArtistRelease, MusicArtist, MusicArtistType, MusicPlaylistTrack, NewMusicArtist, MusicArtistUpdate, MusicStatus } from "@/types";
 import { cleanSpotifyArtistId } from "@/lib/spotify-server";
+import type { MusicBrainzRelease } from "@/lib/musicbrainz-server";
+import type { DeezerRelease } from "@/lib/deezer-server";
 
 let musicSupabaseClient: SupabaseClient | null = null;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
 
 export const MUSIC_ARTIST_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "RAP", "JPOP"];
+export type MusicSyncArtist = Pick<
+  MusicArtist,
+  | "id"
+  | "spotify_artist_id"
+  | "musicbrainz_artist_id"
+  | "artist_name"
+  | "country"
+  | "is_starred"
+  | "follower_count"
+  | "popularity"
+  | "image_url"
+  | "spotify_url"
+  | "tracked_release_id"
+  | "status"
+  | "latest_release_title"
+  | "latest_release_type"
+  | "latest_release_year"
+  | "latest_release_date"
+>;
 
 export function normalizeMusicArtistType(value: unknown): MusicArtistType {
   const normalized = String(value ?? "").trim().toUpperCase();
@@ -45,7 +70,7 @@ function getMusicSupabaseClient(): SupabaseClient {
 export async function getFollowedArtists(): Promise<MusicArtist[]> {
   const { data, error } = await getMusicSupabaseClient()
     .from("follow_artists")
-    .select("*, releases:artist_releases(*)")
+    .select("*")
     .eq("user_id", STATIC_USER_ID)
     .order("artist_name", { ascending: true });
 
@@ -53,15 +78,100 @@ export async function getFollowedArtists(): Promise<MusicArtist[]> {
     console.error("[Supabase] getFollowedArtists error:", error.message);
     throw new Error("Unable to load followed artists");
   }
-  return (data ?? []).map((artist) => {
-    const releases = sortArtistReleases(artist.releases);
-    return {
-      ...artist,
-      country: normalizeMusicArtistType(artist.country),
-      status: statusFromTrackedRelease(artist.tracked_release_id, releases),
-      releases,
-    };
-  });
+
+  const artists = (data ?? []).map((artist) => ({
+    ...artist,
+    country: normalizeMusicArtistType(artist.country),
+    is_starred: Boolean(artist.is_starred),
+  })) as MusicArtist[];
+
+  // One tiny PK lookup for tracked release covers so thumbnails render immediately on F5
+  // without joining the entire artist_releases table.
+  const trackedIds = [...new Set(
+    artists
+      .map((artist) => artist.tracked_release_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0)
+  )];
+
+  if (trackedIds.length === 0) return artists;
+
+  const { data: coverRows, error: coverError } = await getMusicSupabaseClient()
+    .from("artist_releases")
+    .select("id, cover_url")
+    .in("id", trackedIds);
+
+  if (coverError || !coverRows) {
+    return artists;
+  }
+
+  const coverById = new Map(coverRows.map((row) => [row.id as string, (row.cover_url as string | null) ?? null]));
+  return artists.map((artist) => ({
+    ...artist,
+    tracked_release_cover_url: artist.tracked_release_id ? (coverById.get(artist.tracked_release_id) ?? null) : null,
+  }));
+}
+
+/**
+ * Lightweight artist list for background sync. Discography is deliberately not
+ * joined here: the sync loop only needs artist metadata and otherwise caused the
+ * complete release catalogue to be read once before every daily run.
+ */
+const SYNC_ARTIST_COLUMNS =
+  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, is_starred, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
+const SYNC_ARTIST_COLUMNS_LEGACY =
+  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
+
+export async function getFollowedArtistsForSync(): Promise<MusicSyncArtist[]> {
+  let { data, error } = await getMusicSupabaseClient()
+    .from("follow_artists")
+    .select(SYNC_ARTIST_COLUMNS)
+    .eq("user_id", STATIC_USER_ID)
+    .order("artist_name", { ascending: true });
+
+  // Graceful fallback if is_starred migration hasn't been applied yet.
+  if (error?.message?.includes("is_starred")) {
+    const fallback = await getMusicSupabaseClient()
+      .from("follow_artists")
+      .select(SYNC_ARTIST_COLUMNS_LEGACY)
+      .eq("user_id", STATIC_USER_ID)
+      .order("artist_name", { ascending: true });
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
+  if (error) {
+    console.error("[Supabase] getFollowedArtistsForSync error:", error.message);
+    throw new Error("Unable to load artists for sync");
+  }
+
+  return ((data ?? []) as unknown as Record<string, unknown>[]).map((artist) => ({
+    ...artist,
+    country: normalizeMusicArtistType(artist.country),
+    is_starred: Boolean(artist.is_starred),
+  })) as MusicSyncArtist[];
+}
+
+export async function getFollowedArtistForSyncById(id: string): Promise<MusicSyncArtist | null> {
+  let { data, error } = await getMusicSupabaseClient().from("follow_artists")
+    .select(SYNC_ARTIST_COLUMNS)
+    .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
+
+  if (error?.message?.includes("is_starred")) {
+    const fallback = await getMusicSupabaseClient().from("follow_artists")
+      .select(SYNC_ARTIST_COLUMNS_LEGACY)
+      .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
+
+  if (error) throw new Error("Unable to load artist for sync");
+  if (!data) return null;
+  const row = data as unknown as Record<string, unknown>;
+  return {
+    ...row,
+    country: normalizeMusicArtistType(row.country),
+    is_starred: Boolean(row.is_starred),
+  } as MusicSyncArtist;
 }
 
 function normalizeReleaseDate(dateStr: string | null | undefined): string {
@@ -72,10 +182,12 @@ function normalizeReleaseDate(dateStr: string | null | undefined): string {
   return dateStr;
 }
 
-function sortArtistReleases(releases: ArtistRelease[] | null | undefined): ArtistRelease[] {
-  return [...(releases ?? [])].sort((a, b) =>
-    normalizeReleaseDate(b.release_date).localeCompare(normalizeReleaseDate(a.release_date))
-  );
+function sortArtistReleases<T extends { release_date: string | null }>(releases: T[] | null | undefined): T[] {
+  return [...(releases ?? [])].sort((a, b) => {
+    const dateA = normalizeReleaseDate(a.release_date);
+    const dateB = normalizeReleaseDate(b.release_date);
+    return dateB > dateA ? 1 : dateB < dateA ? -1 : 0;
+  });
 }
 
 function statusFromTrackedRelease(
@@ -105,10 +217,37 @@ export async function getFollowedArtistById(id: string): Promise<MusicArtist | n
   if (data) {
     data.releases = sortArtistReleases(data.releases);
     data.country = normalizeMusicArtistType(data.country);
+    data.is_starred = Boolean(data.is_starred);
     data.status = statusFromTrackedRelease(data.tracked_release_id, data.releases);
   }
 
   return data;
+}
+
+export async function findFollowedMusicBrainzArtist(id: string): Promise<string | null> {
+  const { data, error } = await getMusicSupabaseClient().from("follow_artists")
+    .select("id").eq("user_id", STATIC_USER_ID).eq("musicbrainz_artist_id", id).maybeSingle();
+  if (error) throw new Error("Unable to check followed artist");
+  return data?.id ?? null;
+}
+
+export async function findFollowedDeezerArtist(deezerId: string): Promise<string | null> {
+  const { data, error } = await getMusicSupabaseClient().from("follow_artists")
+    .select("id").eq("user_id", STATIC_USER_ID).eq("spotify_artist_id", `dz_${deezerId}`).maybeSingle();
+  if (error) throw new Error("Unable to check followed artist");
+  return data?.id ?? null;
+}
+
+export async function attachMusicBrainzArtistId(artistId: string, musicBrainzId: string): Promise<boolean> {
+  const { data, error } = await getMusicSupabaseClient().from("follow_artists")
+    .update({ musicbrainz_artist_id: musicBrainzId })
+    .eq("user_id", STATIC_USER_ID).eq("id", artistId)
+    .is("musicbrainz_artist_id", null).select("id").maybeSingle();
+  if (error) {
+    console.error("[Supabase] MusicBrainz artist link failed:", error.message);
+    return false;
+  }
+  return !!data;
 }
 
 /**
@@ -120,6 +259,7 @@ export async function addFollowArtist(artist: Partial<NewMusicArtist>): Promise<
   const payload = {
     user_id: STATIC_USER_ID,
     spotify_artist_id: cleanId,
+    musicbrainz_artist_id: artist.musicbrainz_artist_id || null,
     artist_name: artist.artist_name || "Unknown Artist",
     image_url: artist.image_url || null,
     spotify_url: artist.spotify_url || null,
@@ -132,7 +272,7 @@ export async function addFollowArtist(artist: Partial<NewMusicArtist>): Promise<
     tracked_release_title: artist.tracked_release_title || null,
     tracked_release_type: artist.tracked_release_type || null,
     tracked_release_year: artist.tracked_release_year || null,
-    tracked_at: artist.tracked_at || new Date().toISOString(),
+    tracked_at: artist.tracked_release_id ? (artist.tracked_at || new Date().toISOString()) : null,
     latest_release_title: artist.latest_release_title || null,
     latest_release_type: artist.latest_release_type || null,
     latest_release_year: artist.latest_release_year || null,
@@ -140,18 +280,7 @@ export async function addFollowArtist(artist: Partial<NewMusicArtist>): Promise<
     latest_release_checked_at: artist.latest_release_checked_at || null,
   };
 
-  // Try upsert first
-  const { data, error } = await getMusicSupabaseClient()
-    .from("follow_artists")
-    .upsert([payload], { onConflict: "user_id,spotify_artist_id" })
-    .select()
-    .single();
-
-  if (!error && data) return data;
-
-  console.warn("[Supabase] addFollowArtist upsert error, falling back to insert:", error?.message);
-
-  // Fallback insert if ON CONFLICT index does not exist in DB
+  // Insert only: a repeated add must never reset progress or other user fields.
   const { data: insertData, error: insertError } = await getMusicSupabaseClient()
     .from("follow_artists")
     .insert([payload])
@@ -159,67 +288,200 @@ export async function addFollowArtist(artist: Partial<NewMusicArtist>): Promise<
     .single();
 
   if (insertError) {
-    console.error("[Supabase] addFollowArtist insert fallback error:", insertError.message);
+    console.error("[Supabase] addFollowArtist insert error:", insertError.message);
     return null;
   }
 
   return insertData;
 }
 
-/**
- * Lưu danh sách đĩa nhạc của nghệ sĩ vào bảng artist_releases trong Supabase DB
- */
-export async function saveArtistReleasesToDB(
+function musicBrainzReleaseRow(
+  artistId: string,
+  musicBrainzArtistId: string,
+  release: MusicBrainzRelease,
+  existing?: {
+    spotify_artist_id: string;
+    spotify_album_id: string | null;
+    release_date: string | null;
+    cover_url: string | null;
+    total_tracks: number | null;
+    sources_verified: string[] | null;
+  }
+) {
+  return {
+    artist_id: artistId,
+    spotify_artist_id: existing?.spotify_artist_id ?? `mb_${musicBrainzArtistId}`,
+    spotify_album_id: existing?.spotify_album_id ?? null,
+    musicbrainz_release_group_id: release.musicbrainz_release_group_id,
+    title: release.title,
+    type: release.type,
+    year: release.year,
+    release_date: existing?.spotify_album_id ? existing.release_date : release.release_date,
+    cover_url: existing?.cover_url ?? release.cover_url,
+    total_tracks: existing?.total_tracks && existing.total_tracks > 0 ? existing.total_tracks : release.total_tracks,
+    sources_verified: [...new Set([...(existing?.sources_verified ?? []), "musicbrainz"])],
+  };
+}
+
+export async function saveMusicBrainzReleasesToDB(
+  artistId: string,
+  musicBrainzArtistId: string,
+  releases: MusicBrainzRelease[],
+  latestOnly: boolean
+): Promise<{ success: boolean; changed: boolean; latestReleaseId: string | null }> {
+  if (releases.length === 0) return { success: true, changed: false, latestReleaseId: null };
+  const candidates = latestOnly ? releases.slice(0, 1) : releases;
+  let existingQuery = getMusicSupabaseClient()
+    .from("artist_releases")
+    .select("id, musicbrainz_release_group_id, spotify_artist_id, spotify_album_id, title, type, year, release_date, cover_url, total_tracks, sources_verified")
+    .eq("artist_id", artistId);
+  if (latestOnly) existingQuery = existingQuery.order("release_date", { ascending: false, nullsFirst: false }).limit(1);
+  const { data: existing, error: readError } = await existingQuery;
+  if (readError) {
+    console.error("[Supabase] MusicBrainz release comparison failed:", readError.message);
+    return { success: false, changed: false, latestReleaseId: null };
+  }
+  const byKey = new Map((existing ?? []).map((row) => [`${row.title}\u0000${row.type}\u0000${row.year}`, row]));
+  if (latestOnly && candidates[0] && !byKey.has(`${candidates[0].title}\u0000${candidates[0].type}\u0000${candidates[0].year}`)) {
+    const candidate = candidates[0];
+    const { data: exactMatch, error: exactError } = await getMusicSupabaseClient()
+      .from("artist_releases")
+      .select("id, musicbrainz_release_group_id, spotify_artist_id, spotify_album_id, title, type, year, release_date, cover_url, total_tracks, sources_verified")
+      .eq("artist_id", artistId)
+      .eq("title", candidate.title)
+      .eq("type", candidate.type)
+      .eq("year", candidate.year)
+      .maybeSingle();
+    if (exactError) {
+      console.error("[Supabase] MusicBrainz exact release lookup failed:", exactError.message);
+      return { success: false, changed: false, latestReleaseId: null };
+    }
+    if (exactMatch) {
+      byKey.set(`${exactMatch.title}\u0000${exactMatch.type}\u0000${exactMatch.year}`, exactMatch);
+    }
+  }
+  const changed = candidates.filter((release) => {
+    const row = byKey.get(`${release.title}\u0000${release.type}\u0000${release.year}`);
+    if (!row) return true;
+    const desired = musicBrainzReleaseRow(artistId, musicBrainzArtistId, release, row);
+    return row.musicbrainz_release_group_id !== desired.musicbrainz_release_group_id
+      || row.release_date !== desired.release_date || row.cover_url !== desired.cover_url
+      || row.total_tracks !== desired.total_tracks
+      || JSON.stringify(row.sources_verified ?? []) !== JSON.stringify(desired.sources_verified);
+  });
+  if (changed.length === 0) return { success: true, changed: false, latestReleaseId: latestOnly ? existing?.[0]?.id ?? null : null };
+  const writeQuery = getMusicSupabaseClient().from("artist_releases")
+    .upsert(changed.map((release) => musicBrainzReleaseRow(
+      artistId, musicBrainzArtistId, release,
+      byKey.get(`${release.title}\u0000${release.type}\u0000${release.year}`)
+    )), {
+      onConflict: "artist_id,title,type,year",
+    });
+  const { data: written, error } = await writeQuery.select("id");
+  if (error) {
+    console.error("[Supabase] MusicBrainz release upsert failed:", error.message);
+    return { success: false, changed: false, latestReleaseId: null };
+  }
+  return { success: true, changed: true, latestReleaseId: latestOnly ? written?.[0]?.id ?? null : null };
+}
+
+function isSlowArchiveCover(url: string | null | undefined): boolean {
+  return !!url && url.includes("coverartarchive.org");
+}
+
+function deezerReleaseRow(
   artistId: string,
   spotifyArtistId: string,
-  releases: SpotifyReleaseItem[]
-): Promise<boolean> {
-  if (releases.length === 0) return true;
+  release: DeezerRelease,
+  existing?: {
+    spotify_artist_id: string;
+    spotify_album_id: string | null;
+    musicbrainz_release_group_id: string | null;
+    release_date: string | null;
+    cover_url: string | null;
+    total_tracks: number | null;
+    sources_verified: string[] | null;
+  }
+) {
+  const preferredCover = existing?.cover_url && !isSlowArchiveCover(existing.cover_url)
+    ? existing.cover_url
+    : (release.cover_url ?? existing?.cover_url ?? null);
 
-  const cleanId = cleanSpotifyArtistId(spotifyArtistId);
-
-  const rows = releases.map((rel) => ({
+  return {
     artist_id: artistId,
-    spotify_artist_id: cleanId,
-    spotify_album_id: rel.spotify_album_id,
-    title: rel.title,
-    type: rel.type,
-    year: rel.year,
-    release_date: rel.release_date,
-    cover_url: rel.cover_url,
-    total_tracks: rel.total_tracks,
-    sources_verified: ["spotify"],
-  }));
+    spotify_artist_id: existing?.spotify_artist_id ?? spotifyArtistId,
+    spotify_album_id: existing?.spotify_album_id ?? null,
+    musicbrainz_release_group_id: existing?.musicbrainz_release_group_id ?? null,
+    title: release.title,
+    type: release.type,
+    year: release.year,
+    release_date: existing?.spotify_album_id ? existing.release_date : release.release_date,
+    cover_url: preferredCover,
+    total_tracks: existing?.total_tracks && existing.total_tracks > 0 ? existing.total_tracks : release.total_tracks,
+    sources_verified: [...new Set([...(existing?.sources_verified ?? []), "deezer"])],
+  };
+}
 
-  // 1. Thu nghiem upsert voi constraint (artist_id, title, type, year)
-  const { error: upsertError } = await getMusicSupabaseClient()
+export async function saveDeezerReleasesToDB(
+  artistId: string,
+  spotifyArtistId: string,
+  releases: DeezerRelease[],
+  latestOnly: boolean
+): Promise<{ success: boolean; changed: boolean; latestReleaseId: string | null }> {
+  if (releases.length === 0) return { success: true, changed: false, latestReleaseId: null };
+  const candidates = latestOnly ? releases.slice(0, 1) : releases;
+  let existingQuery = getMusicSupabaseClient()
     .from("artist_releases")
-    .upsert(rows, { onConflict: "artist_id,title,type,year" });
-
-  if (!upsertError) return true;
-
-  console.warn("[Supabase] saveArtistReleasesToDB upsert failed, trying delete + insert fallback:", upsertError.message);
-
-  // 2. Fallback: Xoa sach dia nhac cu cua artist roi insert lai bat chap constraint
-  const { error: deleteError } = await getMusicSupabaseClient()
-    .from("artist_releases")
-    .delete()
+    .select("id, musicbrainz_release_group_id, spotify_artist_id, spotify_album_id, title, type, year, release_date, cover_url, total_tracks, sources_verified")
     .eq("artist_id", artistId);
-
-  if (deleteError) {
-    console.error("[Supabase] saveArtistReleasesToDB delete step error:", deleteError.message);
+  if (latestOnly) existingQuery = existingQuery.order("release_date", { ascending: false, nullsFirst: false }).limit(1);
+  const { data: existing, error: readError } = await existingQuery;
+  if (readError) {
+    console.error("[Supabase] Deezer release comparison failed:", readError.message);
+    return { success: false, changed: false, latestReleaseId: null };
   }
-
-  const { error: insertError } = await getMusicSupabaseClient()
-    .from("artist_releases")
-    .insert(rows);
-
-  if (insertError) {
-    console.error("[Supabase] saveArtistReleasesToDB insert fallback error:", insertError.message);
-    return false;
+  const byKey = new Map((existing ?? []).map((row) => [`${row.title}\u0000${row.type}\u0000${row.year}`, row]));
+  if (latestOnly && candidates[0] && !byKey.has(`${candidates[0].title}\u0000${candidates[0].type}\u0000${candidates[0].year}`)) {
+    const candidate = candidates[0];
+    const { data: exactMatch, error: exactError } = await getMusicSupabaseClient()
+      .from("artist_releases")
+      .select("id, musicbrainz_release_group_id, spotify_artist_id, spotify_album_id, title, type, year, release_date, cover_url, total_tracks, sources_verified")
+      .eq("artist_id", artistId)
+      .eq("title", candidate.title)
+      .eq("type", candidate.type)
+      .eq("year", candidate.year)
+      .maybeSingle();
+    if (exactError) {
+      console.error("[Supabase] Deezer exact release lookup failed:", exactError.message);
+      return { success: false, changed: false, latestReleaseId: null };
+    }
+    if (exactMatch) {
+      byKey.set(`${exactMatch.title}\u0000${exactMatch.type}\u0000${exactMatch.year}`, exactMatch);
+    }
   }
-
-  return true;
+  const changed = candidates.filter((release) => {
+    const row = byKey.get(`${release.title}\u0000${release.type}\u0000${release.year}`);
+    if (!row) return true;
+    const desired = deezerReleaseRow(artistId, spotifyArtistId, release, row);
+    return row.release_date !== desired.release_date
+      || row.cover_url !== desired.cover_url
+      || row.total_tracks !== desired.total_tracks
+      || JSON.stringify(row.sources_verified ?? []) !== JSON.stringify(desired.sources_verified);
+  });
+  if (changed.length === 0) return { success: true, changed: false, latestReleaseId: latestOnly ? existing?.[0]?.id ?? null : null };
+  const writeQuery = getMusicSupabaseClient().from("artist_releases")
+    .upsert(changed.map((release) => deezerReleaseRow(
+      artistId, spotifyArtistId, release,
+      byKey.get(`${release.title}\u0000${release.type}\u0000${release.year}`)
+    )), {
+      onConflict: "artist_id,title,type,year",
+    });
+  const { data: written, error } = await writeQuery.select("id");
+  if (error) {
+    console.error("[Supabase] Deezer release upsert failed:", error.message);
+    return { success: false, changed: false, latestReleaseId: null };
+  }
+  return { success: true, changed: true, latestReleaseId: latestOnly ? written?.[0]?.id ?? null : null };
 }
 
 /**
@@ -252,7 +514,7 @@ export async function updateTrackedRelease(
   releaseId: string | null
 ): Promise<MusicArtist | null> {
   if (!releaseId) {
-    return updateFollowArtist(artistId, {
+    const cleared = await updateFollowArtist(artistId, {
       tracked_release_id: null,
       tracked_release_title: null,
       tracked_release_type: null,
@@ -260,22 +522,24 @@ export async function updateTrackedRelease(
       tracked_at: null,
       status: "to_do",
     });
+    return cleared ? { ...cleared, tracked_release_cover_url: null } : null;
   }
 
   const { data: releases, error } = await getMusicSupabaseClient()
     .from("artist_releases")
-    .select("id, title, type, year, release_date")
+    .select("id, title, type, year, release_date, cover_url")
     .eq("artist_id", artistId)
-    .order("release_date", { ascending: false });
+    .order("release_date", { ascending: false, nullsFirst: false });
 
-  const release = releases?.find((item) => item.id === releaseId);
-  const latestRelease = releases?.[0];
+  const sortedReleases = sortArtistReleases(releases);
+  const release = sortedReleases.find((item) => item.id === releaseId);
+  const latestRelease = sortedReleases[0];
   if (error || !release || !latestRelease) {
     console.error("[Supabase] updateTrackedRelease release lookup error:", error?.message);
     return null;
   }
 
-  return updateFollowArtist(artistId, {
+  const updated = await updateFollowArtist(artistId, {
     tracked_release_id: release.id,
     tracked_release_title: release.title,
     tracked_release_type: release.type,
@@ -283,24 +547,76 @@ export async function updateTrackedRelease(
     tracked_at: new Date().toISOString(),
     status: release.id === latestRelease.id ? "done" : "in_progress",
   });
+  return updated ? { ...updated, tracked_release_cover_url: release.cover_url ?? null } : null;
 }
 
 export async function reconcileTrackedReleaseStatus(
-  artistId: string
-): Promise<MusicArtist | null> {
-  const artist = await getFollowedArtistById(artistId);
-  if (!artist) return null;
+  artist: Pick<MusicArtist, "id">
+): Promise<{ ok: boolean; transitionedFromDoneToInProgress: boolean }> {
+  // Always read fresh tracked_release_id & status so a long-running sync never
+  // overwrites progress the user saved while sync was in flight.
+  const [{ data: freshArtist, error: artistError }, { data: latestRelease, error: releaseError }] = await Promise.all([
+    getMusicSupabaseClient()
+      .from("follow_artists")
+      .select("tracked_release_id, tracked_release_title, status")
+      .eq("id", artist.id)
+      .eq("user_id", STATIC_USER_ID)
+      .maybeSingle(),
+    getMusicSupabaseClient()
+      .from("artist_releases")
+      .select("id")
+      .eq("artist_id", artist.id)
+      .order("release_date", { ascending: false, nullsFirst: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
-  const latestReleaseId = artist.releases?.[0]?.id ?? null;
-  const status: MusicStatus = !artist.tracked_release_id
+  if (artistError || releaseError) {
+    console.error("[Supabase] reconcileTrackedReleaseStatus error:", artistError?.message || releaseError?.message);
+    return { ok: false, transitionedFromDoneToInProgress: false };
+  }
+  if (!freshArtist) return { ok: true, transitionedFromDoneToInProgress: false };
+
+  let trackedReleaseId: string | null = freshArtist.tracked_release_id ?? null;
+  const updates: MusicArtistUpdate = {};
+
+  // Preserve legacy tracked_release_title rows that don't yet have tracked_release_id linked.
+  if (!trackedReleaseId && freshArtist.tracked_release_title) {
+    const { data: matched } = await getMusicSupabaseClient()
+      .from("artist_releases")
+      .select("id")
+      .eq("artist_id", artist.id)
+      .ilike("title", freshArtist.tracked_release_title)
+      .limit(1)
+      .maybeSingle();
+    if (matched?.id) {
+      trackedReleaseId = matched.id;
+      updates.tracked_release_id = matched.id;
+    } else {
+      // Keep existing status rather than forcing back to "to_do".
+      return { ok: true, transitionedFromDoneToInProgress: false };
+    }
+  }
+
+  const latestReleaseId = latestRelease?.id ?? null;
+  const status: MusicStatus = !trackedReleaseId
     ? "to_do"
-    : artist.tracked_release_id === latestReleaseId
+    : trackedReleaseId === latestReleaseId
       ? "done"
       : "in_progress";
 
-  if (artist.status === status) return artist;
-  const updated = await updateFollowArtist(artistId, { status });
-  return updated ? { ...artist, ...updated, releases: artist.releases } : null;
+  const transitionedFromDoneToInProgress = freshArtist.status === "done" && status === "in_progress";
+
+  if (freshArtist.status !== status) {
+    updates.status = status;
+  }
+
+  if (Object.keys(updates).length === 0) return { ok: true, transitionedFromDoneToInProgress: false };
+  const updated = await updateFollowArtist(artist.id, updates);
+  return {
+    ok: updated !== null,
+    transitionedFromDoneToInProgress: updated !== null && transitionedFromDoneToInProgress,
+  };
 }
 
 /**
@@ -320,28 +636,90 @@ export async function deleteFollowArtist(id: string): Promise<boolean> {
   return true;
 }
 
-/**
- * Chuyển đổi nhãn tiếng Việt từ album.csv sang enum chuẩn
- */
-export function parseStatusFromVN(statusStr: string): MusicStatus {
-  const normalized = (statusStr || "").toLowerCase().trim();
-  if (normalized.includes("hoàn thành") || normalized.includes("đã hoàn")) return "done";
-  if (normalized.includes("thực hiện") || normalized.includes("đang")) return "in_progress";
-  return "to_do";
+export async function getPlaylistTracks(
+  playlistType?: MusicArtistType
+): Promise<MusicPlaylistTrack[]> {
+  let query = getMusicSupabaseClient()
+    .from("music_playlist_tracks")
+    .select("*")
+    .eq("user_id", STATIC_USER_ID)
+    .order("created_at", { ascending: false });
+
+  if (playlistType) {
+    query = query.eq("playlist_type", playlistType);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    if (error.message.includes("music_playlist_tracks")) {
+      console.warn("[Supabase] music_playlist_tracks table not yet migrated");
+      return [];
+    }
+    console.error("[Supabase] getPlaylistTracks error:", error.message);
+    throw new Error("Unable to load playlist tracks");
+  }
+  return (data ?? []) as MusicPlaylistTrack[];
 }
 
-export function parseGenderFromVN(genderStr: string): MusicGender {
-  const normalized = (genderStr || "").toLowerCase().trim();
-  if (normalized === "nam") return "male";
-  if (normalized === "nữ" || normalized === "nu") return "female";
-  if (normalized === "nhóm" || normalized === "mix" || normalized === "ban nhạc") return "mix";
-  return "unknown";
+export interface NewPlaylistTrackInput {
+  artist_id?: string | null;
+  artist_name: string;
+  release_title: string;
+  track_title: string;
+  track_artists?: string;
+  deezer_track_id?: string | null;
+  deezer_album_id?: string | null;
+  duration_sec?: number;
+  cover_url?: string | null;
+  preview_url?: string | null;
 }
 
-export function parseReleaseType(typeStr: string): MusicReleaseType {
-  const normalized = (typeStr || "").toLowerCase().trim();
-  if (normalized === "single") return "single";
-  if (normalized === "ep") return "ep";
-  if (normalized === "album") return "album";
-  return "other";
+export async function addTracksToPlaylist(
+  playlistType: MusicArtistType,
+  tracks: NewPlaylistTrackInput[]
+): Promise<{ added: MusicPlaylistTrack[]; error?: string }> {
+  if (tracks.length === 0) return { added: [] };
+
+  const rows = tracks.map((track) => ({
+    user_id: STATIC_USER_ID,
+    playlist_type: playlistType,
+    artist_id: track.artist_id && isUuid(track.artist_id) ? track.artist_id : null,
+    artist_name: track.artist_name.trim(),
+    release_title: track.release_title.trim(),
+    track_title: track.track_title.trim(),
+    track_artists: (track.track_artists ?? track.artist_name).trim(),
+    deezer_track_id: track.deezer_track_id ?? null,
+    deezer_album_id: track.deezer_album_id ?? null,
+    duration_sec: Number.isFinite(track.duration_sec) ? Math.max(0, Math.round(track.duration_sec!)) : 0,
+    cover_url: track.cover_url ?? null,
+    preview_url: track.preview_url ?? null,
+  }));
+
+  const { data, error } = await getMusicSupabaseClient()
+    .from("music_playlist_tracks")
+    .upsert(rows, {
+      onConflict: "user_id,playlist_type,artist_name,track_title",
+      ignoreDuplicates: true,
+    })
+    .select();
+
+  if (error) {
+    console.error("[Supabase] addTracksToPlaylist error:", error.message);
+    return { added: [], error: error.message };
+  }
+  return { added: (data ?? []) as MusicPlaylistTrack[] };
+}
+
+export async function removePlaylistTrack(id: string): Promise<boolean> {
+  const { error } = await getMusicSupabaseClient()
+    .from("music_playlist_tracks")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", STATIC_USER_ID);
+
+  if (error) {
+    console.error("[Supabase] removePlaylistTrack error:", error.message);
+    return false;
+  }
+  return true;
 }

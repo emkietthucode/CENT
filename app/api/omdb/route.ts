@@ -1,28 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchFilmRatingsServer } from "@/lib/ratings-server";
 
+const MAX_TITLE_LENGTH = 300;
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const tmdbIdStr = searchParams.get("tmdbId");
-  const title = searchParams.get("title");
+  const tmdbIdStr = searchParams.get("tmdbId") ?? "";
+  const title = searchParams.get("title")?.trim() ?? "";
   const yearStr = searchParams.get("year");
-  const mediaType = (searchParams.get("mediaType") || "movie") as "movie" | "tv";
-  const tmdbRating = searchParams.get("tmdbRating") || "7.5";
+  const mediaType = searchParams.get("mediaType") || "movie";
 
-  if (!tmdbIdStr || !title) {
-    return NextResponse.json({ error: "Missing required params" }, { status: 400 });
+  if (!/^\d{1,10}$/.test(tmdbIdStr) || !title || title.length > MAX_TITLE_LENGTH) {
+    return NextResponse.json({ error: "Missing or invalid params" }, { status: 400 });
   }
-
-  const tmdbId = parseInt(tmdbIdStr, 10);
-  const year = yearStr ? parseInt(yearStr, 10) : null;
+  if (mediaType !== "movie" && mediaType !== "tv") {
+    return NextResponse.json({ error: "Invalid media type" }, { status: 400 });
+  }
+  if (yearStr && !/^\d{4}$/.test(yearStr)) {
+    return NextResponse.json({ error: "Invalid year" }, { status: 400 });
+  }
 
   try {
     const { omdbData } = await fetchFilmRatingsServer({
-      tmdbId,
+      tmdbId: parseInt(tmdbIdStr, 10),
       title,
-      year,
+      year: yearStr ? parseInt(yearStr, 10) : null,
       mediaType,
-      tmdbRating,
     });
 
     if (!omdbData) {
@@ -30,8 +33,8 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json(omdbData);
-  } catch (err: any) {
+  } catch (err) {
     console.error("API Route /api/omdb error:", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to load ratings" }, { status: 500 });
   }
 }

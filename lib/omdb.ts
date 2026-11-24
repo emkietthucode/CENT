@@ -4,19 +4,46 @@ export interface OMDBRatings {
   metacritic?: string;
 }
 
-export function parseOMDBRatings(data: any): OMDBRatings {
+export interface OmdbRatingSource {
+  Source: string;
+  Value: string;
+}
+
+/** Subset of the OMDb response used by CENT, plus fields added by the ratings pipeline. */
+export interface OmdbResponse {
+  Response: "True" | "False";
+  Error?: string;
+  Title?: string;
+  Year?: string;
+  Type?: string;
+  Genre?: string;
+  Runtime?: string;
+  Country?: string;
+  imdbID?: string;
+  imdbRating?: string;
+  imdbVotes?: string;
+  Metascore?: string;
+  Ratings?: OmdbRatingSource[];
+  /** "agregarr" when the IMDb rating and votes came from the Agregarr fallback. */
+  source?: string;
+  /** Set once Country has been replaced with TMDB production countries. */
+  countrySource?: "tmdb";
+  [key: string]: unknown;
+}
+
+export function parseOMDBRatings(data: OmdbResponse | null | undefined): OMDBRatings {
   if (!data) return {};
   const ratings: OMDBRatings = {};
-  
+
   if (data.imdbRating && data.imdbRating !== "N/A") {
     ratings.imdb = data.imdbRating;
   }
-  
+
   if (data.Ratings && Array.isArray(data.Ratings)) {
-    const rt = data.Ratings.find((r: any) => r.Source === "Rotten Tomatoes");
+    const rt = data.Ratings.find((r) => r.Source === "Rotten Tomatoes");
     if (rt) ratings.rottenTomatoes = rt.Value; // e.g. "85%"
-    
-    const meta = data.Ratings.find((r: any) => r.Source === "Metacritic");
+
+    const meta = data.Ratings.find((r) => r.Source === "Metacritic");
     if (meta) ratings.metacritic = meta.Value.split("/")[0]; // e.g. "72"
   }
   
@@ -28,59 +55,17 @@ export function parseOMDBRatings(data: any): OMDBRatings {
 }
 
 /**
- * Score display priority: IMDb → Rotten Tomatoes → TMDB (→ Metacritic last).
- * Use this when deciding which scores to show and in which order.
- */
-export type ScoreSource = "imdb" | "tomato" | "tmdb" | "metacritic";
-
-export interface OrderedScore {
-  source: ScoreSource;
-  value: string;
-  label: string;
-}
-
-export function getOrderedScores(opts: {
-  imdb?: string | null;
-  rottenTomatoes?: string | null;
-  tmdb?: string | number | null;
-  metacritic?: string | null;
-}): OrderedScore[] {
-  const out: OrderedScore[] = [];
-
-  if (opts.imdb && opts.imdb !== "N/A") {
-    out.push({ source: "imdb", value: String(opts.imdb), label: "IMDb" });
-  }
-  if (opts.rottenTomatoes && opts.rottenTomatoes !== "N/A") {
-    out.push({ source: "tomato", value: String(opts.rottenTomatoes), label: "RT" });
-  }
-  if (opts.tmdb != null && opts.tmdb !== "" && opts.tmdb !== "N/A") {
-    const t =
-      typeof opts.tmdb === "number"
-        ? opts.tmdb.toFixed(1)
-        : String(opts.tmdb);
-    if (t && t !== "0.0") {
-      out.push({ source: "tmdb", value: t, label: "TMDB" });
-    }
-  }
-  if (opts.metacritic && opts.metacritic !== "N/A") {
-    out.push({ source: "metacritic", value: String(opts.metacritic), label: "Metascore" });
-  }
-
-  return out;
-}
-
-/**
  * Fetch OMDB data via Next.js API Route (/api/omdb) with localStorage fallback.
  */
 export async function getOmdbData(
   tmdbId: number,
   title: string,
   year: number | null,
-  mediaType: "movie" | "tv",
-  tmdbRating: string = "7.5"
-): Promise<any> {
+  mediaType: "movie" | "tv"
+): Promise<OmdbResponse | null> {
   const now = new Date();
-  const localKey = `omdb_cache_${tmdbId}`;
+  // Movie and TV IDs overlap on TMDB, so the media type is part of the key.
+  const localKey = `omdb_cache_${mediaType}_${tmdbId}`;
 
   // 1. Check LocalStorage First (Client-only)
   try {
@@ -102,7 +87,7 @@ export async function getOmdbData(
     }
   } catch {}
 
-  const saveLocal = (response: any) => {
+  const saveLocal = (response: OmdbResponse) => {
     try {
       if (typeof window !== "undefined") {
         localStorage.setItem(
@@ -118,13 +103,12 @@ export async function getOmdbData(
 
   // 2. Fetch from API Route if cache missed or expired
   try {
-    const yearParam = year ? `&year=${year}` : "";
-    const res = await fetch(
-      `/api/omdb?tmdbId=${tmdbId}&title=${encodeURIComponent(title)}${yearParam}&mediaType=${mediaType}&tmdbRating=${tmdbRating}`
-    );
-    
+    const params = new URLSearchParams({ tmdbId: String(tmdbId), title, mediaType });
+    if (year) params.set("year", String(year));
+    const res = await fetch(`/api/omdb?${params.toString()}`);
+
     if (res.ok) {
-      const omdbResponse = await res.json();
+      const omdbResponse: OmdbResponse = await res.json();
       saveLocal(omdbResponse);
       return omdbResponse;
     }

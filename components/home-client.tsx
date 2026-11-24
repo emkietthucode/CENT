@@ -6,23 +6,10 @@ import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { MovieGrid, MovieCard } from "@/components/movie-grid";
 import { LogModal } from "@/components/log-modal";
-import { searchMovies, fetchTrending, fetchTopRatedByYear, fetchLatestByCountry, isMusicDocumentary, isTheatricalFeatureFilm, calculateWeightedRating } from "@/lib/tmdb";
-import { topIMDBMovies, type TopIMDBMovie } from "@/lib/top-imdb-data";
+import { searchMovies, fetchTrending, fetchTopRatedByYear, fetchLatestByCountry, isTheatricalFeatureFilm, calculateWeightedRating } from "@/lib/tmdb";
 import { getOmdbData } from "@/lib/omdb";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import type { TMDBMovie } from "@/types";
-
-/** Fill in TMDBMovie fields that TopIMDBMovie omits so MovieCard is happy. */
-function toTMDBMovie(m: TopIMDBMovie): TMDBMovie {
-  return {
-    ...m,
-    original_title: m.title,
-    backdrop_path: null,
-    overview: "",
-    popularity: 0,
-    original_language: "",
-  };
-}
 
 /** Parse IMDb votes string (e.g. "1,234,567") to a number */
 function parseImdbVotes(votesStr?: string | null): number {
@@ -57,7 +44,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
   // Top Rated state — nearest 5 calendar years (fixed base avoids SSR/client year drift)
   const topImdbYears = [2026, 2025, 2024, 2023, 2022];
   const [topRatedYear, setTopRatedYear] = useState<"all" | number>("all");
-  const [topRatedMovies, setTopRatedMovies] = useState<TMDBMovie[]>(topIMDBMovies.map(toTMDBMovie));
+  const [topRatedMovies, setTopRatedMovies] = useState<TMDBMovie[]>(initialTopRated);
   const [loadingTopRated, setLoadingTopRated] = useState(false);
 
   // Latest by Country state
@@ -76,6 +63,8 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
       const params = new URLSearchParams(window.location.search);
       const queryParam = params.get("search");
       if (queryParam) {
+        // Reading the URL is a one-time sync from an external source after hydration.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setSearchQuery(queryParam);
         // Clear query param để không bị kẹt khi reload
         window.history.replaceState({}, document.title, window.location.pathname);
@@ -84,41 +73,45 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
   }, []);
 
   // ── Load Trending Data khi Tab (Today / This Week) thay đổi ──────────────────
-  useEffect(() => {
-    // Tránh fetch thừa khi mới render lần đầu
-    if (timeWindow === "week" && trendingMovies === initialTrending) return;
-
-    const loadTrending = async () => {
-      setLoadingTrending(true);
-      try {
-        const fetched = await fetchTrending(timeWindow);
-        setTrendingMovies(fetched);
-      } catch (err) {
-        console.error("Failed to load trending data:", err);
-      } finally {
-        setLoadingTrending(false);
-      }
-    };
-    loadTrending();
-  }, [timeWindow, initialTrending]);
+  // Request counter ignores responses for tabs the user has already left.
+  const trendingRequest = useRef(0);
+  const selectTimeWindow = async (next: "day" | "week") => {
+    if (next === timeWindow) return;
+    setTimeWindow(next);
+    const requestId = ++trendingRequest.current;
+    setLoadingTrending(true);
+    try {
+      const fetched = await fetchTrending(next);
+      if (requestId === trendingRequest.current) setTrendingMovies(fetched);
+    } catch (err) {
+      console.error("Failed to load trending data:", err);
+    } finally {
+      if (requestId === trendingRequest.current) setLoadingTrending(false);
+    }
+  };
 
   // ── Load Top Rated Data khi Filter theo năm thay đổi ────────────────────────
-  useEffect(() => {
-    if (topRatedYear === "all") {
-      setTopRatedMovies(topIMDBMovies.map(toTMDBMovie));
+  const topRatedRequest = useRef(0);
+  const selectTopRatedYear = (year: "all" | number) => {
+    if (year === topRatedYear) return;
+    setTopRatedYear(year);
+    const requestId = ++topRatedRequest.current;
+    if (year === "all") {
+      setTopRatedMovies(initialTopRated);
+      setLoadingTopRated(false);
       return;
     }
 
     const loadTopRated = async () => {
       setLoadingTopRated(true);
       try {
-        const fetched = await fetchTopRatedByYear(topRatedYear);
+        const fetched = await fetchTopRatedByYear(year);
 
         // Fetch real IMDb scores and vote counts for the selected year
         const withImdb = await Promise.all(
           fetched.map(async (m) => {
             const y = m.release_date ? parseInt(m.release_date.substring(0, 4)) : null;
-            const data = await getOmdbData(m.id, m.title, y, "movie", String(m.vote_average));
+            const data = await getOmdbData(m.id, m.title, y, "movie");
             const ratingStr =
               data && data.imdbRating && data.imdbRating !== "N/A"
                 ? data.imdbRating
@@ -152,40 +145,39 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
 
         // Sort strictly by Bayesian Weighted Rating descending
         const sorted = weightedCandidates.sort((a, b) => b.weightedRating - a.weightedRating);
-        setTopRatedMovies(sorted.slice(0, 18));
+        if (requestId === topRatedRequest.current) setTopRatedMovies(sorted.slice(0, 18));
       } catch (err) {
         console.error("Failed to load top rated by year:", err);
       } finally {
-        setLoadingTopRated(false);
+        if (requestId === topRatedRequest.current) setLoadingTopRated(false);
       }
     };
     loadTopRated();
-  }, [topRatedYear, initialTopRated]);
+  };
 
-  // ── Load Latest Movies by Country ──────────────────────────────────────────
-  useEffect(() => {
-    if (latestCountry === "usa" && latestMovies === initialLatestUSA) return;
-
-    const loadLatest = async () => {
-      setLoadingLatest(true);
-      try {
-        const fetched = await fetchLatestByCountry(latestCountry);
-        setLatestMovies(fetched);
-      } catch (err) {
-        console.error("Failed to load latest movies by country:", err);
-      } finally {
-        setLoadingLatest(false);
-      }
-    };
-    loadLatest();
-  }, [latestCountry, initialLatestUSA]);
+  // ── Load Latest by Country ──────────────────────────────────────────
+  const latestRequest = useRef(0);
+  const selectLatestCountry = async (next: "usa" | "vietnam" | "korea" | "japan") => {
+    if (next === latestCountry) return;
+    setLatestCountry(next);
+    const requestId = ++latestRequest.current;
+    setLoadingLatest(true);
+    try {
+      const fetched = await fetchLatestByCountry(next);
+      if (requestId === latestRequest.current) setLatestMovies(fetched);
+    } catch (err) {
+      console.error("Failed to load latest movies by country:", err);
+    } finally {
+      if (requestId === latestRequest.current) setLoadingLatest(false);
+    }
+  };
 
   // ── Realtime Search (TMDB) ─────────────────────────────────────────────────
+  // An empty query shows no results without clearing state in the effect
+  const hasSearchQuery = searchQuery.trim().length > 0;
+  const visibleSearchResults = hasSearchQuery ? searchResults : [];
   useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      return;
-    }
+    if (!hasSearchQuery) return;
 
     const timeout = setTimeout(async () => {
       setLoadingSearch(true);
@@ -201,7 +193,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
     }, 400); // Debounce 400ms
 
     return () => clearTimeout(timeout);
-  }, [searchQuery]);
+  }, [searchQuery, hasSearchQuery]);
 
   // ── Xử lý Trượt ngang Carousel bằng nút ấn ──────────────────────────────────
   const handleScroll = (ref: React.RefObject<HTMLDivElement | null>, direction: "left" | "right") => {
@@ -264,20 +256,20 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
               <h1 className="text-lg font-medium text-white">
                 {loadingSearch
                   ? `Searching for "${searchQuery}"...`
-                  : searchResults.length > 0
+                  : visibleSearchResults.length > 0
                   ? `Results for "${searchQuery}"`
                   : `No results found for "${searchQuery}"`}
               </h1>
-              {!loadingSearch && searchResults.length > 0 && (
+              {!loadingSearch && visibleSearchResults.length > 0 && (
                 <span className="text-sm text-muted-foreground">
-                  {searchResults.length} {searchResults.length === 1 ? "movie" : "movies"}
+                  {visibleSearchResults.length} {visibleSearchResults.length === 1 ? "movie" : "movies"}
                 </span>
               )}
             </div>
             {loadingSearch ? (
               <MovieGrid movies={[]} loading={true} />
             ) : (
-              searchResults.length > 0 && <MovieGrid movies={searchResults} />
+              visibleSearchResults.length > 0 && <MovieGrid movies={visibleSearchResults} />
             )}
           </div>
         ) : (
@@ -293,7 +285,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 {/* Capsules Toggles: Today / This Week */}
                 <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
-                    onClick={() => setTimeWindow("day")}
+                    onClick={() => selectTimeWindow("day")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "day"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -303,7 +295,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     Today
                   </button>
                   <button
-                    onClick={() => setTimeWindow("week")}
+                    onClick={() => selectTimeWindow("week")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       timeWindow === "week"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -448,7 +440,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                   {/* Capsules: All Time + nearest 5 years (e.g. 2026…2022) */}
                   <div className="flex flex-wrap items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                     <button
-                      onClick={() => setTopRatedYear("all")}
+                      onClick={() => selectTopRatedYear("all")}
                       className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                         topRatedYear === "all"
                           ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -460,7 +452,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     {topImdbYears.map((year) => (
                       <button
                         key={year}
-                        onClick={() => setTopRatedYear(year)}
+                        onClick={() => selectTopRatedYear(year)}
                         className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                           topRatedYear === year
                             ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -537,7 +529,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                 {/* Capsules Toggles: USA / Vietnam / Korea / Japan */}
                 <div className="flex items-center rounded-full border border-border/40 bg-card/70 p-0.5 shadow-inner backdrop-blur-sm">
                   <button
-                    onClick={() => setLatestCountry("usa")}
+                    onClick={() => selectLatestCountry("usa")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "usa"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -547,7 +539,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     USA
                   </button>
                   <button
-                    onClick={() => setLatestCountry("vietnam")}
+                    onClick={() => selectLatestCountry("vietnam")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "vietnam"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -557,7 +549,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     Vietnam
                   </button>
                   <button
-                    onClick={() => setLatestCountry("korea")}
+                    onClick={() => selectLatestCountry("korea")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "korea"
                         ? "bg-primary/15 text-primary font-extrabold shadow"
@@ -567,7 +559,7 @@ export function HomeClient({ initialTrending, initialNowPlaying, initialTopRated
                     Korea
                   </button>
                   <button
-                    onClick={() => setLatestCountry("japan")}
+                    onClick={() => selectLatestCountry("japan")}
                     className={`px-4 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider transition-all duration-200 select-none ${
                       latestCountry === "japan"
                         ? "bg-primary/15 text-primary font-extrabold shadow"

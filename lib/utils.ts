@@ -59,7 +59,7 @@ export function robustParseDate(rawDateStr: string): Date | null {
       if (parts[2].length === 4) {
         let day = p0;
         let month = p1;
-        let year = p2;
+        const year = p2;
         
         if (month > 12 && day <= 12) {
           // Định dạng MM/DD/YYYY
@@ -86,31 +86,4 @@ export function robustParseDate(rawDateStr: string): Date | null {
 /** Định dạng Date object thành chuỗi "DD Mon YYYY" */
 export function formatDate(date: Date): string {
   return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}`;
-}
-
-/** Chuyển chuỗi "DD Mon YYYY" thành ISO "YYYY-MM-DD" */
-export function parseDateStringToISO(dateStr: string): string {
-  const parsed = robustParseDate(dateStr);
-  if (parsed) {
-    const y = parsed.getFullYear();
-    const m = parsed.getMonth() + 1;
-    const d = parsed.getDate();
-    return `${y}-${m < 10 ? '0' + m : m}-${d < 10 ? '0' + d : d}`;
-  }
-
-  // Trả về ngày hiện tại làm fallback cuối cùng
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const d = now.getDate();
-  return `${y}-${m < 10 ? '0' + m : m}-${d < 10 ? '0' + d : d}`;
-}
-
-/** Chuyển chuỗi ISO "YYYY-MM-DD" thành "DD Mon YYYY" */
-export function formatISOToDateString(isoStr: string): string {
-  const parsed = robustParseDate(isoStr);
-  if (parsed) {
-    return formatDate(parsed);
-  }
-  return isoStr;
 }

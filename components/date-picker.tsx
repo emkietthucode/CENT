@@ -70,11 +70,12 @@ export function DatePicker({ value, onChange }: DatePickerProps) {
   }, [isOpen]);
 
   // Sync view khi value thay đổi từ bên ngoài
-  useEffect(() => {
-    const d = parseDisplayDate(value);
-    setViewYear(d.getFullYear());
-    setViewMonth(d.getMonth());
-  }, [value]);
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setViewYear(selectedDate.getFullYear());
+    setViewMonth(selectedDate.getMonth());
+  }
 
   const today = new Date();
   const todayStr = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`;
@@ -246,9 +247,11 @@ export function DatePicker({ value, onChange }: DatePickerProps) {
   const [inputValue, setInputValue] = useState(value);
 
   // Sync with value prop
-  useEffect(() => {
+  const [prevInputSource, setPrevInputSource] = useState(value);
+  if (value !== prevInputSource) {
+    setPrevInputSource(value);
     setInputValue(value);
-  }, [value]);
+  }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const text = e.target.value;

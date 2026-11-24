@@ -91,24 +91,6 @@ export async function updateDiaryEntry(
   return data;
 }
 
-/** Kiểm tra xem phim đã được log chưa */
-export async function isMovieLogged(tmdbId: number, mediaType?: "movie" | "tv"): Promise<boolean> {
-  let query = supabase
-    .from("diary_entries")
-    .select("id")
-    .eq("user_id", STATIC_USER_ID)
-    .eq("tmdb_id", tmdbId);
-
-  if (mediaType) query = query.eq("media_type", mediaType);
-
-  const { data, error } = await query.limit(1);
-  if (error) {
-    console.error("[Supabase] isMovieLogged error:", error.message);
-    return false;
-  }
-  return (data?.length ?? 0) > 0;
-}
-
 // ─── Logged-status map (for grid badges) ───────────────────────────────────────
 
 /** Trạng thái log của một phim/TV để hiển thị badge trên card */
@@ -136,6 +118,8 @@ async function loadLoggedStatusMap(): Promise<Map<string, LoggedStatus>> {
 
   if (error) {
     console.error("[Supabase] loadLoggedStatusMap error:", error.message);
+    // Do not keep a failed (empty) result cached; the next caller retries.
+    _loggedStatusPromise = null;
     return map;
   }
 

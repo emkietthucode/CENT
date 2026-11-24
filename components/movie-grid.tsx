@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Star, Tv, Film, Eye, RotateCcw } from "lucide-react";
-import { getPosterUrl, getYear, formatCount } from "@/lib/tmdb";
+import { getPosterUrl, getYear } from "@/lib/tmdb";
 import { getOmdbData, parseOMDBRatings } from "@/lib/omdb";
 import { getLoggedStatusMap, type LoggedStatus } from "@/lib/supabase";
 import type { TMDBMovie } from "@/types";
@@ -58,7 +58,11 @@ export function MovieGrid({ movies, title, loading = false }: MovieGridProps) {
   );
 }
 
-export function MovieCard({ movie }: { movie: TMDBMovie }) {
+// Shared shape so that every poster badge lines up, whatever it contains.
+const POSTER_CHIP =
+  "absolute top-1.5 z-10 flex h-5 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none backdrop-blur-sm select-none";
+
+export function MovieCard({ movie, rank }: { movie: TMDBMovie; rank?: number }) {
   const posterUrl = getPosterUrl(movie.poster_path, "w342");
   const year = getYear(movie.release_date);
   const isTV = movie.media_type === "tv";
@@ -66,7 +70,6 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
 
   // Điểm TMDB thô 0-10 và số lượng vote
   const tmdbRating = movie.vote_average ? movie.vote_average.toFixed(1) : "0.0";
-  const tmdbVotes = formatCount(movie.vote_count);
 
   // OMDB Ratings State
   const [omdbRatings, setOmdbRatings] = useState<{ imdb?: string; rottenTomatoes?: string; metacritic?: string } | null>(null);
@@ -78,7 +81,7 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
     let active = true;
     const loadOmdb = async () => {
       const y = getYear(movie.release_date);
-      const data = await getOmdbData(movie.id, movie.title, y, movie.media_type ?? "movie", tmdbRating);
+      const data = await getOmdbData(movie.id, movie.title, y, movie.media_type ?? "movie");
       if (active && data) {
         setOmdbRatings(parseOMDBRatings(data));
       }
@@ -114,39 +117,35 @@ export function MovieCard({ movie }: { movie: TMDBMovie }) {
           sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 16vw"
         />
 
-        {/* Badge trạng thái đã log / xem lại (góc trên phải) */}
+        {/* Góc trên phải: đã log / xem lại, kèm điểm của mình */}
         {logged?.logged && (
           <div
-            className="absolute right-1.5 top-1.5 z-10 flex items-center gap-0.5 rounded-full bg-emerald-500/90 px-1.5 py-0.5 shadow-md backdrop-blur-sm select-none"
+            className={`${POSTER_CHIP} right-1.5 bg-primary font-bold text-primary-foreground`}
             title={
               logged.rewatched
                 ? `Logged (rewatched)${logged.rating ? ` · ${logged.rating}★` : ""}`
                 : `Logged${logged.rating ? ` · ${logged.rating}★` : ""}`
             }
           >
-            {logged.rewatched ? (
-              <RotateCcw className="h-2.5 w-2.5 text-white" />
-            ) : (
-              <Eye className="h-2.5 w-2.5 text-white" />
-            )}
+            {logged.rewatched ? <RotateCcw className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
             {logged.rating > 0 && (
-              <span className="text-[9px] font-bold leading-none text-white">
-                {logged.rating}★
+              <span className="flex items-center gap-0.5 tabular-nums">
+                {logged.rating}
+                <Star className="h-2.5 w-2.5 fill-current" />
               </span>
             )}
           </div>
         )}
 
-        {/* Badges góc trên trái */}
-        {isTV ? (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-indigo-400/80 px-1 py-0.5 backdrop-blur-sm select-none">
-            <Tv className="h-2.5 w-2.5 text-white" />
-            <span className="text-[10px] font-medium text-white">TV</span>
+        {/* Góc trên trái: hạng trong bảng xếp hạng, hoặc loại phim */}
+        {rank ? (
+          <div className={`${POSTER_CHIP} left-1.5 min-w-5 justify-center bg-black/75 font-bold text-white tabular-nums`}>
+            {rank}
           </div>
         ) : (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-0.5 rounded bg-primary/80 px-1 py-0.5 backdrop-blur-sm select-none">
-            <Film className="h-2.5 w-2.5 text-white" />
-            <span className="text-[10px] font-medium text-white">Movie</span>
+          <div className={`${POSTER_CHIP} left-1.5 bg-black/65 font-medium text-white`}>
+            {isTV ? <Tv className="h-3 w-3" /> : <Film className="h-3 w-3" />}
+            {isTV ? "TV" : "Movie"}
           </div>
         )}
 

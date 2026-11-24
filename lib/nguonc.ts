@@ -208,7 +208,7 @@ export function exportTitleMappingsToCSV(results: TitleMappingResult[]) {
     "tmdb_poster_path",
   ];
 
-  const escapeCSV = (val: any) => {
+  const escapeCSV = (val: unknown) => {
     if (val === null || val === undefined) return "";
     const str = String(val);
     if (
