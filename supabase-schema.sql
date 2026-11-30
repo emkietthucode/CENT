@@ -132,6 +132,8 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   country                   TEXT DEFAULT 'VPOP', -- Artist type: KPOP | USUK | VPOP | RAP | JPOP
   status                    TEXT DEFAULT 'to_do',   -- 'to_do' | 'in_progress' | 'done'
   is_starred                BOOLEAN NOT NULL DEFAULT FALSE,
+  badges                    TEXT[] NOT NULL DEFAULT '{}',
+  agency                    TEXT,
 
   -- Tracked progress (From album.csv: Single/Album/EP, Last Updated Name, Last Updated)
   tracked_release_id        UUID,
@@ -153,6 +155,8 @@ CREATE TABLE IF NOT EXISTS follow_artists (
 );
 ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS musicbrainz_artist_id UUID;
 ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS is_starred BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS badges TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE follow_artists ADD COLUMN IF NOT EXISTS agency TEXT;
 
 -- RLS cho follow_artists
 ALTER TABLE follow_artists ENABLE ROW LEVEL SECURITY;

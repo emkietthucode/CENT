@@ -15,7 +15,8 @@ import {
 } from "@/lib/music-server";
 import type { MusicArtistType } from "@/types";
 import { fetchMusicBrainzDiscography, getMusicBrainzArtist, isMusicBrainzId, resolveArtistImage } from "@/lib/musicbrainz-server";
-import { fetchDeezerDiscography, getDeezerArtist, isDeezerArtistId } from "@/lib/deezer-server";
+import { fetchDeezerDiscography, getDeezerArtist, isDeezerArtistId, type DeezerRelease } from "@/lib/deezer-server";
+import { fetchItunesDiscographyByArtistName } from "@/lib/itunes-server";
 
 export async function GET() {
   try {
@@ -41,10 +42,24 @@ export async function POST(request: Request) {
       }
       const existingId = await findFollowedDeezerArtist(body.deezer_artist_id);
       if (existingId) return NextResponse.json({ success: false, error: "Artist already added", id: existingId }, { status: 409 });
-      const [artist, discography] = await Promise.all([
+      const [artist, deezerDiscography] = await Promise.all([
         getDeezerArtist(body.deezer_artist_id),
         fetchDeezerDiscography(body.deezer_artist_id),
       ]);
+      let discography: DeezerRelease[] = deezerDiscography;
+      if (discography.length === 0) {
+        const itunesCountry = body.country === "VPOP" || body.country === "RAP" ? "VN" : "US";
+        const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []);
+        discography = itunesReleases.map((rel) => ({
+          deezer_album_id: `itunes_${rel.itunes_collection_id}`,
+          title: rel.title,
+          type: rel.type,
+          year: rel.year,
+          release_date: rel.release_date,
+          cover_url: rel.cover_url,
+          total_tracks: rel.total_tracks,
+        }));
+      }
       const latest = discography[0];
       const spotifyArtistId = `dz_${artist.deezer_artist_id}`;
       const newArtist = await addFollowArtist({
@@ -151,9 +166,38 @@ export async function PATCH(request: Request) {
         );
       }
       updated = await updateFollowArtist(id, { is_starred: body.is_starred });
+    } else if (Object.prototype.hasOwnProperty.call(body, "badges")) {
+      if (!Array.isArray(body.badges) || body.badges.length > 10) {
+        return NextResponse.json(
+          { success: false, error: "badges must be an array of up to 10 strings" },
+          { status: 400 }
+        );
+      }
+      const cleanedBadges: string[] = [...new Set<string>(
+        (body.badges as unknown[])
+          .filter((item): item is string => typeof item === "string")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0 && item.length <= 24)
+      )];
+      updated = await updateFollowArtist(id, { badges: cleanedBadges });
+    } else if (Object.prototype.hasOwnProperty.call(body, "agency")) {
+      if (body.agency !== null && typeof body.agency !== "string") {
+        return NextResponse.json(
+          { success: false, error: "agency must be a string or null" },
+          { status: 400 }
+        );
+      }
+      const cleanedAgency = typeof body.agency === "string" ? body.agency.trim() : "";
+      if (cleanedAgency.length > 48) {
+        return NextResponse.json(
+          { success: false, error: "agency must be at most 48 characters" },
+          { status: 400 }
+        );
+      }
+      updated = await updateFollowArtist(id, { agency: cleanedAgency || null });
     } else {
       return NextResponse.json(
-        { success: false, error: "tracked_release_id, artist_type, or is_starred is required" },
+        { success: false, error: "tracked_release_id, artist_type, is_starred, badges, or agency is required" },
         { status: 400 }
       );
     }

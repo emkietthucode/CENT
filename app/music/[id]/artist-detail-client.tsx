@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  Building2,
   Check,
   CheckCircle2,
   Clock,
@@ -13,11 +14,17 @@ import {
   Loader2,
   Pause,
   Play,
+  Plus,
   PlusCircle,
   RefreshCw,
   Star,
+  Tag,
+  X,
 } from "lucide-react";
 import type { ArtistRelease, MusicArtist, MusicArtistType, MusicPlaylistTrack, ReleaseTrackItem } from "@/types";
+import { getArtistBadgeStyle, PRESET_ARTIST_BADGES, sortArtistBadges } from "@/components/music-badges";
+import { KPOP_AGENCY_PRESETS } from "@/components/music-agencies";
+import { MusicAgencyLogo } from "@/components/music-agency-logo";
 import { Button } from "@/components/ui/button";
 import { MusicPreviewPlayer, type PreviewTrackNowPlaying } from "@/components/music-preview-player";
 
@@ -52,6 +59,12 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUpdatingType, setIsUpdatingType] = useState(false);
   const [isTogglingStar, setIsTogglingStar] = useState(false);
+  const [isUpdatingBadges, setIsUpdatingBadges] = useState(false);
+  const [isBadgeEditorOpen, setIsBadgeEditorOpen] = useState(false);
+  const [customBadgeInput, setCustomBadgeInput] = useState("");
+  const [isUpdatingAgency, setIsUpdatingAgency] = useState(false);
+  const [isAgencyEditorOpen, setIsAgencyEditorOpen] = useState(false);
+  const [customAgencyInput, setCustomAgencyInput] = useState("");
   const [trackingReleaseId, setTrackingReleaseId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
 
@@ -102,6 +115,7 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
       const params = new URLSearchParams({
         artistName: artist.artist_name,
         releaseTitle: release.title,
+        artistType: artist.country,
       });
       if (artist.spotify_artist_id) params.set("spotifyArtistId", artist.spotify_artist_id);
       const res = await fetch(`/api/music/tracks?${params.toString()}`);
@@ -116,7 +130,7 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
     } finally {
       setLoadingTracksFor((prev) => ({ ...prev, [release.id]: false }));
     }
-  }, [artist.artist_name, artist.spotify_artist_id, loadedTracksFor, tracksByRelease]);
+  }, [artist.artist_name, artist.country, artist.spotify_artist_id, loadedTracksFor, tracksByRelease]);
 
   // Auto-load tracklists for ALL visible releases automatically in small batches
   // so every release displays its tracklist without requiring a manual click.
@@ -374,11 +388,77 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
     }
   };
 
-  const formatFollowers = (count: number | null) => {
-    if (!count) return null;
-    if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-    if (count >= 1_000) return `${(count / 1_000).toFixed(0)}K`;
-    return String(count);
+  const saveBadges = async (nextBadges: string[]) => {
+    setIsUpdatingBadges(true);
+    try {
+      const res = await fetch("/api/music/follow", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: artist.id, badges: nextBadges }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to update badges. Make sure supabase-music-badges.sql has been run.");
+        return;
+      }
+      setArtist((prev) => ({
+        ...json.data,
+        badges: Array.isArray(json.data.badges) ? json.data.badges : nextBadges,
+        releases: prev.releases,
+      }));
+    } catch (err) {
+      console.error("Failed to update badges:", err);
+      toast.error("Unable to update badges.");
+    } finally {
+      setIsUpdatingBadges(false);
+    }
+  };
+
+  const handleToggleBadge = (badge: string) => {
+    const current = artist.badges ?? [];
+    const exists = current.some((b) => b.toLowerCase() === badge.toLowerCase());
+    const next = exists
+      ? current.filter((b) => b.toLowerCase() !== badge.toLowerCase())
+      : [...current, badge].slice(0, 10);
+    void saveBadges(next);
+  };
+
+  const handleAddCustomBadge = () => {
+    const cleaned = customBadgeInput.trim();
+    if (!cleaned) return;
+    const current = artist.badges ?? [];
+    if (current.some((b) => b.toLowerCase() === cleaned.toLowerCase())) {
+      setCustomBadgeInput("");
+      return;
+    }
+    setCustomBadgeInput("");
+    void saveBadges([...current, cleaned].slice(0, 10));
+  };
+
+  const saveAgency = async (nextAgency: string | null) => {
+    setIsUpdatingAgency(true);
+    try {
+      const res = await fetch("/api/music/follow", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: artist.id, agency: nextAgency }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to update agency. Make sure supabase-music-agency.sql has been run.");
+        return;
+      }
+      const savedAgency = typeof json.data.agency === "string" && json.data.agency.trim() ? json.data.agency.trim() : null;
+      setArtist((prev) => ({ ...json.data, agency: savedAgency, releases: prev.releases }));
+      setIsAgencyEditorOpen(false);
+      setCustomAgencyInput("");
+      toast.success(savedAgency ? `Updated agency to ${savedAgency}.` : "Cleared agency.");
+    } catch (err) {
+      console.error("Failed to update agency:", err);
+      toast.error("Unable to update agency.");
+    } finally {
+      setIsUpdatingAgency(false);
+    }
   };
 
   const statusLabel = artist.status === "done" ? "Done" : artist.status === "in_progress" ? "In Progress" : "To Do";
@@ -449,13 +529,32 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
               </h1>
             </div>
 
-            {artist.follower_count ? (
-              <div className="text-xs font-mono text-white/75">
-                {formatFollowers(artist.follower_count)} Followers
+            {/* Artist Badges (Active/Disband, GEN2/3/4, etc.) */}
+            {artist.badges && artist.badges.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {sortArtistBadges(artist.badges).map((badge) => (
+                  <span
+                    key={badge}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getArtistBadgeStyle(badge)}`}
+                  >
+                    {badge}
+                    {isBadgeEditorOpen && (
+                      <button
+                        type="button"
+                        disabled={isUpdatingBadges}
+                        onClick={() => handleToggleBadge(badge)}
+                        aria-label={`Remove ${badge}`}
+                        className="ml-0.5 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
               </div>
             ) : null}
 
-            {/* Automatic status, Artist Type & Daily Alert */}
+            {/* Automatic status, Artist Type, Daily Alert & Badges Editor */}
             <div className="pt-1 flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">Status:</span>
@@ -492,7 +591,158 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
                 <Star className={`h-3.5 w-3.5 ${artist.is_starred ? "fill-amber-400 text-amber-400" : ""}`} />
                 {artist.is_starred ? "Daily Alert: On" : "Daily Alert"}
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsBadgeEditorOpen((prev) => !prev);
+                  setIsAgencyEditorOpen(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+                  isBadgeEditorOpen
+                    ? "border-primary/50 bg-primary/15 text-primary"
+                    : "border-border/70 bg-background/60 text-muted-foreground hover:border-primary/40 hover:text-white"
+                }`}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                {isBadgeEditorOpen ? "Done Editing Badges" : "Badges"}
+              </button>
+
+              {artist.country === "KPOP" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAgencyEditorOpen((prev) => !prev);
+                    setIsBadgeEditorOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 transition-opacity hover:opacity-90"
+                  title="Change KPOP agency"
+                >
+                  {artist.agency ? (
+                    <MusicAgencyLogo agency={artist.agency} compact />
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border/70 bg-background/60 px-3 py-1 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-white">
+                      <Building2 className="h-3.5 w-3.5" />
+                      Agency
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
+
+            {/* Inline KPOP Agency Picker */}
+            {artist.country === "KPOP" && isAgencyEditorOpen && (
+              <div className="mt-3 rounded-xl border border-border/60 bg-background/70 p-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingAgency}
+                    onClick={() => void saveAgency(null)}
+                    className={`inline-flex h-7 items-center gap-1 rounded-lg border border-dashed px-2.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                      !artist.agency
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border/70 text-muted-foreground hover:text-white"
+                    }`}
+                  >
+                    <X className="h-3 w-3" />
+                    None
+                  </button>
+                  {KPOP_AGENCY_PRESETS.map((preset) => {
+                    const selected =
+                      (artist.agency ?? "").toLowerCase() === preset.name.toLowerCase() ||
+                      (artist.agency ?? "").toLowerCase() === preset.shortLabel.toLowerCase();
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        disabled={isUpdatingAgency}
+                        onClick={() => void saveAgency(preset.name)}
+                        className={`rounded-lg transition-all disabled:opacity-50 ${selected ? "ring-2 ring-primary" : ""}`}
+                      >
+                        <MusicAgencyLogo agency={preset.name} compact />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 max-w-xs">
+                  <input
+                    type="text"
+                    value={customAgencyInput}
+                    maxLength={48}
+                    onChange={(e) => setCustomAgencyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && customAgencyInput.trim()) {
+                        e.preventDefault();
+                        void saveAgency(customAgencyInput.trim());
+                      }
+                    }}
+                    placeholder="Custom agency name..."
+                    className="h-8 flex-1 rounded-lg border border-border/70 bg-card/80 px-2.5 text-xs text-white placeholder:text-muted-foreground outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUpdatingAgency || !customAgencyInput.trim()}
+                    onClick={() => void saveAgency(customAgencyInput.trim())}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Save
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Inline Badge Picker */}
+            {isBadgeEditorOpen && (
+              <div className="mt-3 rounded-xl border border-border/60 bg-background/70 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PRESET_ARTIST_BADGES.map((preset) => {
+                    const active = (artist.badges ?? []).some((b) => b.toLowerCase() === preset.toLowerCase());
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={isUpdatingBadges}
+                        onClick={() => handleToggleBadge(preset)}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-all disabled:opacity-50 ${
+                          active
+                            ? `${getArtistBadgeStyle(preset)} ring-1 ring-white/30`
+                            : "border-border/60 bg-card/60 text-muted-foreground hover:text-white"
+                        }`}
+                      >
+                        {active ? "✓ " : "+ "}
+                        {preset}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 max-w-xs">
+                  <input
+                    type="text"
+                    value={customBadgeInput}
+                    maxLength={24}
+                    onChange={(e) => setCustomBadgeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomBadge();
+                      }
+                    }}
+                    placeholder="Add custom badge (e.g. OST, Indie)..."
+                    className="h-8 flex-1 rounded-lg border border-border/70 bg-card/80 px-2.5 text-xs text-white placeholder:text-muted-foreground outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUpdatingBadges || !customBadgeInput.trim()}
+                    onClick={handleAddCustomBadge}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

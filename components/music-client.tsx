@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   Music,
   Search,
+  Building2,
   CheckCircle2,
   ListMusic,
   Plus,
@@ -15,11 +16,15 @@ import {
   RefreshCw,
   Loader2,
   Star,
+  Tag,
   X,
   UserPlus,
   AlertTriangle,
 } from "lucide-react";
 import type { ArtistRelease, MusicArtist, MusicArtistType, MusicStatus } from "@/types";
+import { getArtistBadgeStyle, PRESET_ARTIST_BADGES, sortArtistBadges } from "@/components/music-badges";
+import { KPOP_AGENCY_PRESETS } from "@/components/music-agencies";
+import { MusicAgencyLogo } from "@/components/music-agency-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +75,8 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<"all" | MusicArtistType>("all");
+  const [badgeFilter, setBadgeFilter] = useState<string>("all");
+  const [agencyFilter, setAgencyFilter] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncingArtistId, setSyncingArtistId] = useState<string | null>(null);
@@ -77,6 +84,12 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   const [trackingArtistId, setTrackingArtistId] = useState<string | null>(null);
   const [playlistArtist, setPlaylistArtist] = useState<MusicArtist | null>(null);
   const [loadingPlaylistId, setLoadingPlaylistId] = useState<string | null>(null);
+  const [badgeEditorArtist, setBadgeEditorArtist] = useState<MusicArtist | null>(null);
+  const [isUpdatingBadges, setIsUpdatingBadges] = useState(false);
+  const [customBadgeInput, setCustomBadgeInput] = useState("");
+  const [agencyEditorArtist, setAgencyEditorArtist] = useState<MusicArtist | null>(null);
+  const [isUpdatingAgency, setIsUpdatingAgency] = useState(false);
+  const [customAgencyInput, setCustomAgencyInput] = useState("");
 
   // Add artist modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -93,6 +106,30 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   const [deletingArtist, setDeletingArtist] = useState<{ id: string; name: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // ─── Available badges for quick filtering ─────────────────────────────────────
+  const availableBadges = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const artist of artists) {
+      for (const badge of artist.badges ?? []) {
+        const key = badge.toLowerCase();
+        if (!seen.has(key)) seen.set(key, badge);
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }, [artists]);
+
+  const showKpopAgencyCol = typeFilter === "KPOP";
+
+  const availableAgencies = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const artist of artists) {
+      if (artist.country !== "KPOP" || !artist.agency) continue;
+      const key = artist.agency.toLowerCase();
+      if (!seen.has(key)) seen.set(key, artist.agency);
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  }, [artists]);
+
   // ─── Filter logic ─────────────────────────────────────────────────────────────
   const filteredArtists = useMemo(() => {
     return artists.filter((artist) => {
@@ -100,15 +137,24 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
       const matchesSearch =
         artist.artist_name.toLowerCase().includes(q) ||
         (artist.tracked_release_title?.toLowerCase().includes(q)) ||
-        (artist.latest_release_title?.toLowerCase().includes(q));
+        (artist.latest_release_title?.toLowerCase().includes(q)) ||
+        (artist.agency?.toLowerCase().includes(q)) ||
+        (artist.badges?.some((badge) => badge.toLowerCase().includes(q)));
 
       const matchesStatus =
         statusFilter === "all" || artist.status === statusFilter;
       const matchesType = typeFilter === "all" || artist.country === typeFilter;
+      const matchesBadge =
+        badgeFilter === "all" ||
+        (artist.badges ?? []).some((badge) => badge.toLowerCase() === badgeFilter.toLowerCase());
+      const matchesAgency =
+        !showKpopAgencyCol ||
+        agencyFilter === "all" ||
+        (artist.agency ?? "").toLowerCase() === agencyFilter.toLowerCase();
 
-      return matchesSearch && matchesStatus && matchesType;
+      return matchesSearch && matchesStatus && matchesType && matchesBadge && matchesAgency;
     });
-  }, [artists, searchQuery, statusFilter, typeFilter]);
+  }, [artists, searchQuery, statusFilter, typeFilter, badgeFilter, agencyFilter, showKpopAgencyCol]);
 
   // ─── Statistics ───────────────────────────────────────────────────────────────
   const stats = useMemo(() => {
@@ -117,7 +163,17 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     const inProgress = artists.filter((a) => a.status === "in_progress").length;
     const toDo = artists.filter((a) => a.status === "to_do").length;
     const percentDone = total > 0 ? Math.round((done / total) * 100) : 0;
-    return { total, done, inProgress, toDo, percentDone };
+    const byType: Record<MusicArtistType, number> = {
+      KPOP: 0,
+      USUK: 0,
+      VPOP: 0,
+      RAP: 0,
+      JPOP: 0,
+    };
+    for (const artist of artists) {
+      byType[artist.country] = (byType[artist.country] ?? 0) + 1;
+    }
+    return { total, done, inProgress, toDo, percentDone, byType };
   }, [artists]);
 
   // ─── Handlers ─────────────────────────────────────────────────────────────────
@@ -288,6 +344,85 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     }
   };
 
+  const saveArtistBadges = async (artist: MusicArtist, nextBadges: string[]) => {
+    setIsUpdatingBadges(true);
+    try {
+      const res = await fetch("/api/music/follow", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: artist.id, badges: nextBadges }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to update badges. Make sure supabase-music-badges.sql has been run.");
+        return;
+      }
+      const savedBadges = Array.isArray(json.data.badges) ? json.data.badges : nextBadges;
+      setArtists((prev) =>
+        prev.map((item) => (item.id === artist.id ? { ...item, badges: savedBadges } : item))
+      );
+      setBadgeEditorArtist((prev) => (prev && prev.id === artist.id ? { ...prev, badges: savedBadges } : prev));
+    } catch (err) {
+      console.error("Failed to update badges:", err);
+      toast.error("Unable to update badges.");
+    } finally {
+      setIsUpdatingBadges(false);
+    }
+  };
+
+  const handleToggleArtistBadge = (artist: MusicArtist, badge: string) => {
+    const current = artist.badges ?? [];
+    const exists = current.some((b) => b.toLowerCase() === badge.toLowerCase());
+    const next = exists
+      ? current.filter((b) => b.toLowerCase() !== badge.toLowerCase())
+      : [...current, badge].slice(0, 10);
+    void saveArtistBadges(artist, next);
+  };
+
+  const handleAddCustomArtistBadge = () => {
+    if (!badgeEditorArtist) return;
+    const cleaned = customBadgeInput.trim();
+    if (!cleaned) return;
+    const current = badgeEditorArtist.badges ?? [];
+    if (current.some((b) => b.toLowerCase() === cleaned.toLowerCase())) {
+      setCustomBadgeInput("");
+      return;
+    }
+    setCustomBadgeInput("");
+    void saveArtistBadges(badgeEditorArtist, [...current, cleaned].slice(0, 10));
+  };
+
+  const saveArtistAgency = async (artist: MusicArtist, nextAgency: string | null) => {
+    setIsUpdatingAgency(true);
+    try {
+      const res = await fetch("/api/music/follow", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: artist.id, agency: nextAgency }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to update agency. Make sure supabase-music-agency.sql has been run.");
+        return;
+      }
+      const savedAgency = typeof json.data.agency === "string" && json.data.agency.trim() ? json.data.agency.trim() : null;
+      setArtists((prev) =>
+        prev.map((item) => (item.id === artist.id ? { ...item, agency: savedAgency } : item))
+      );
+      setAgencyEditorArtist(null);
+      toast.success(
+        savedAgency
+          ? `Set ${artist.artist_name} agency to ${savedAgency}.`
+          : `Cleared agency for ${artist.artist_name}.`
+      );
+    } catch (err) {
+      console.error("Failed to update agency:", err);
+      toast.error("Unable to update agency.");
+    } finally {
+      setIsUpdatingAgency(false);
+    }
+  };
+
   // Trigger Delete confirmation dialog
   const promptDelete = (id: string, name: string) => {
     setDeletingArtist({ id, name });
@@ -335,9 +470,11 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
         const releaseCount = typeof json.releasesCount === "number" ? json.releasesCount : 0;
         const sourceLabel = json.source === "deezer"
           ? "Deezer"
-          : json.data.musicbrainz_artist_id
-            ? "MusicBrainz"
-            : "Spotify";
+          : json.source === "itunes"
+            ? "Apple Music"
+            : json.data.musicbrainz_artist_id
+              ? "MusicBrainz"
+              : "Spotify";
         toast.success(`Synced ${json.data.artist_name} from ${sourceLabel} (${releaseCount} releases).`);
       } else {
         toast.error(json.error || "Unable to sync music releases. Please try again.");
@@ -693,6 +830,32 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
             </span>
           </div>
         </div>
+
+        {/* Summary Breakdown by Artist Type */}
+        <div className="relative z-10 mt-3 flex flex-wrap items-center gap-2 border-t border-border/35 pt-3 text-xs">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+            By Type:
+          </span>
+          {MUSIC_TYPES.map((type) => {
+            const count = stats.byType[type] ?? 0;
+            const active = typeFilter === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                onClick={() => setTypeFilter(active ? "all" : type)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition-colors ${
+                  active
+                    ? "border-primary/60 bg-primary/15 text-primary"
+                    : "border-border/50 bg-background/40 text-muted-foreground hover:border-border hover:text-white"
+                }`}
+              >
+                <span className="font-semibold">{type}</span>
+                <span className="font-mono font-bold text-white">{count}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loadError && (
@@ -710,7 +873,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input
             type="text"
-            placeholder="Search artist or release name..."
+            placeholder="Search artist, release, or badge (e.g. GEN4, Active)..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-9 h-10 border-border/70 bg-card/70 focus-visible:ring-primary"
@@ -718,6 +881,46 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Agency Filter (KPOP only, shown when agencies exist) */}
+          {showKpopAgencyCol && availableAgencies.length > 0 && (
+            <label className="flex items-center gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs font-semibold text-muted-foreground">
+              <span>Agency</span>
+              <select
+                aria-label="Filter by KPOP agency"
+                value={agencyFilter}
+                onChange={(event) => setAgencyFilter(event.target.value)}
+                className="cursor-pointer bg-transparent font-bold text-white outline-none"
+              >
+                <option value="all" className="bg-card">All</option>
+                {availableAgencies.map((agency) => (
+                  <option key={agency} value={agency} className="bg-card">
+                    {agency}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {/* Badge Filter (shown when badges exist) */}
+          {availableBadges.length > 0 && (
+            <label className="flex items-center gap-2 rounded-lg border border-border/70 bg-card/60 px-2.5 py-1.5 text-xs font-semibold text-muted-foreground">
+              <span>Badge</span>
+              <select
+                aria-label="Filter by badge"
+                value={badgeFilter}
+                onChange={(event) => setBadgeFilter(event.target.value)}
+                className="cursor-pointer bg-transparent font-bold text-white outline-none"
+              >
+                <option value="all" className="bg-card">All</option>
+                {availableBadges.map((badge) => (
+                  <option key={badge} value={badge} className="bg-card">
+                    {badge}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           {/* Artist Type Tabs */}
           <div className="flex items-center rounded-lg border border-border/70 bg-card/60 p-1">
             {[
@@ -787,16 +990,18 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
             <table className="w-full min-w-[1080px] table-fixed text-sm select-none">
               <colgroup>
                 <col className="w-[5%]" />
-                <col className="w-[24%]" />
-                <col className="w-[13%]" />
-                <col className="w-[27%]" />
-                <col className="w-[20%]" />
-                <col className="w-[11%]" />
+                <col className={showKpopAgencyCol ? "w-[22%]" : "w-[24%]"} />
+                {showKpopAgencyCol && <col className="w-[12%]" />}
+                <col className={showKpopAgencyCol ? "w-[11%]" : "w-[13%]"} />
+                <col className={showKpopAgencyCol ? "w-[23%]" : "w-[27%]"} />
+                <col className={showKpopAgencyCol ? "w-[17%]" : "w-[20%]"} />
+                <col className="w-[10%]" />
               </colgroup>
               <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase font-bold text-muted-foreground tracking-wider">
                 <tr>
                   <th className="px-4 py-4 text-center">#</th>
                   <th className="px-4 py-4 text-left">Artist</th>
+                  {showKpopAgencyCol && <th className="px-4 py-4 text-center">Agency</th>}
                   <th className="px-4 py-4 text-center">Status</th>
                   <th className="px-4 py-4 text-center">Track Playlist</th>
                   <th className="px-4 py-4 text-center">Latest Release</th>
@@ -833,14 +1038,61 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                           <div className="font-bold text-white text-[15px] group-hover:text-primary transition-colors flex items-center gap-2">
                             <Link href={`/music/${artist.id}`} className="truncate">{artist.artist_name}</Link>
                           </div>
-                          {artist.follower_count ? (
-                            <div className="text-xs text-muted-foreground">
-                              {formatFollowers(artist.follower_count)} followers
-                            </div>
-                          ) : null}
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {sortArtistBadges(artist.badges).slice(0, 3).map((badge) => {
+                              const isActiveBadge = badgeFilter.toLowerCase() === badge.toLowerCase();
+                              return (
+                                <button
+                                  key={badge}
+                                  type="button"
+                                  onClick={() => setBadgeFilter(isActiveBadge ? "all" : badge)}
+                                  title={isActiveBadge ? "Clear badge filter" : `Filter by ${badge}`}
+                                  className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none transition-opacity hover:opacity-90 ${getArtistBadgeStyle(badge)} ${isActiveBadge ? "ring-1 ring-white/50" : ""}`}
+                                >
+                                  {badge}
+                                </button>
+                              );
+                            })}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomBadgeInput("");
+                                setBadgeEditorArtist(artist);
+                              }}
+                              title={`Edit badges for ${artist.artist_name}`}
+                              className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-border/70 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-muted-foreground hover:border-primary/60 hover:text-primary transition-colors"
+                            >
+                              <Tag className="h-2.5 w-2.5" />
+                              {(artist.badges?.length ?? 0) === 0 ? "Badge" : "+"}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </td>
+
+                    {/* Agency (KPOP only) */}
+                    {showKpopAgencyCol && (
+                      <td className="px-3 py-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomAgencyInput("");
+                            setAgencyEditorArtist(artist);
+                          }}
+                          title={artist.agency ? `${artist.agency} (Click to change)` : `Set agency for ${artist.artist_name}`}
+                          className="inline-flex items-center justify-center"
+                        >
+                          {artist.agency ? (
+                            <MusicAgencyLogo agency={artist.agency} compact />
+                          ) : (
+                            <span className="inline-flex h-7 w-24 items-center justify-center gap-1 rounded-lg border border-dashed border-border/70 text-[10px] font-semibold text-muted-foreground hover:border-primary/60 hover:text-primary transition-colors">
+                              <Building2 className="h-3 w-3" />
+                              Agency
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                    )}
 
                     {/* Status */}
                     <td className="px-4 py-4 text-center">
@@ -1159,6 +1411,197 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                 );
               })}
             </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* ═══════ Quick Edit Badges Dialog ═══════ */}
+      {mounted && (
+        <Dialog
+          open={!!badgeEditorArtist}
+          onOpenChange={(open) => {
+            if (!open && !isUpdatingBadges) setBadgeEditorArtist(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-md border-border/70 bg-card/95 backdrop-blur-2xl">
+            <DialogHeader>
+              <DialogTitle className="text-lg font-bold text-white flex items-center gap-2">
+                <Tag className="h-4 w-4 text-primary" />
+                Badges · {badgeEditorArtist?.artist_name}
+              </DialogTitle>
+              <DialogDescription>
+                Toggle presets or add your own custom badges (Active, Disband, GEN2/3/4, Solo...).
+              </DialogDescription>
+            </DialogHeader>
+
+            {badgeEditorArtist && (
+              <div className="space-y-4 pt-1">
+                {(badgeEditorArtist.badges?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sortArtistBadges(badgeEditorArtist.badges).map((badge) => (
+                      <span
+                        key={badge}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${getArtistBadgeStyle(badge)}`}
+                      >
+                        {badge}
+                        <button
+                          type="button"
+                          disabled={isUpdatingBadges}
+                          onClick={() => handleToggleArtistBadge(badgeEditorArtist, badge)}
+                          aria-label={`Remove ${badge}`}
+                          className="ml-0.5 hover:text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Presets
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESET_ARTIST_BADGES.map((preset) => {
+                      const active = (badgeEditorArtist.badges ?? []).some(
+                        (b) => b.toLowerCase() === preset.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={isUpdatingBadges}
+                          onClick={() => handleToggleArtistBadge(badgeEditorArtist, preset)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-bold transition-all disabled:opacity-50 ${
+                            active
+                              ? `${getArtistBadgeStyle(preset)} ring-1 ring-white/30`
+                              : "border-border/60 bg-background/60 text-muted-foreground hover:text-white"
+                          }`}
+                        >
+                          {active ? "✓ " : "+ "}
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="text"
+                    value={customBadgeInput}
+                    maxLength={24}
+                    onChange={(e) => setCustomBadgeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomArtistBadge();
+                      }
+                    }}
+                    placeholder="Custom badge (e.g. OST, Indie)..."
+                    className="h-9 border-border/70 bg-background/60 text-sm"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isUpdatingBadges || !customBadgeInput.trim()}
+                    onClick={handleAddCustomArtistBadge}
+                    className="gap-1 bg-primary text-primary-foreground"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* ═══════ KPOP Agency Picker Dialog ═══════ */}
+      {mounted && (
+        <Dialog
+          open={!!agencyEditorArtist}
+          onOpenChange={(open) => {
+            if (!open && !isUpdatingAgency) setAgencyEditorArtist(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-lg max-h-[82vh] overflow-hidden flex flex-col border-border/70 bg-card/95 backdrop-blur-2xl">
+            <DialogHeader>
+              <DialogTitle className="text-lg font-bold text-white flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-primary" />
+                Agency · {agencyEditorArtist?.artist_name}
+              </DialogTitle>
+              <DialogDescription>
+                Choose a KPOP agency/label or enter a custom company name.
+              </DialogDescription>
+            </DialogHeader>
+
+            {agencyEditorArtist && (
+              <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingAgency}
+                    onClick={() => saveArtistAgency(agencyEditorArtist, null)}
+                    className={`flex h-9 items-center justify-center gap-1 rounded-lg border border-dashed text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      !agencyEditorArtist.agency
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border/70 text-muted-foreground hover:border-border hover:text-white"
+                    }`}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    None
+                  </button>
+                  {KPOP_AGENCY_PRESETS.map((preset) => {
+                    const selected =
+                      (agencyEditorArtist.agency ?? "").toLowerCase() === preset.name.toLowerCase() ||
+                      (agencyEditorArtist.agency ?? "").toLowerCase() === preset.shortLabel.toLowerCase();
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        disabled={isUpdatingAgency}
+                        onClick={() => saveArtistAgency(agencyEditorArtist, preset.name)}
+                        className={`flex items-center justify-center rounded-lg p-1 transition-all disabled:opacity-50 ${
+                          selected ? "ring-2 ring-primary bg-primary/15" : "hover:bg-white/5"
+                        }`}
+                      >
+                        <MusicAgencyLogo agency={preset.name} compact />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+                  <Input
+                    type="text"
+                    value={customAgencyInput}
+                    maxLength={48}
+                    onChange={(e) => setCustomAgencyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && customAgencyInput.trim()) {
+                        e.preventDefault();
+                        void saveArtistAgency(agencyEditorArtist, customAgencyInput.trim());
+                      }
+                    }}
+                    placeholder="Custom agency name..."
+                    className="h-9 border-border/70 bg-background/60 text-sm"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isUpdatingAgency || !customAgencyInput.trim()}
+                    onClick={() => void saveArtistAgency(agencyEditorArtist, customAgencyInput.trim())}
+                    className="gap-1 bg-primary text-primary-foreground"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Save
+                  </Button>
+                </div>
+              </div>
+            )}
           </DialogContent>
         </Dialog>
       )}

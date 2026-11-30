@@ -24,9 +24,12 @@ import {
   extractDeezerArtistId,
   fetchDeezerDiscography,
   findDeezerArtistByExactName,
+  getDeezerAlbumPrimaryArtistId,
   getDeezerArtist,
   type DeezerRelease,
 } from "@/lib/deezer-server";
+import { fetchItunesDiscographyByArtistName } from "@/lib/itunes-server";
+import { isAltVersionTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 import {
   sendNewMusicReleasesNotification,
   type TelegramMusicReleaseAlert,
@@ -136,6 +139,60 @@ async function resolveDeezerArtistForSync(artist: MusicSyncArtist): Promise<{
   };
 }
 
+function normalizeTitleKey(title: string): string {
+  return stripAltVersionSuffix(title)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * Filter out Deezer homonym/spam collaborations where another artist tags a
+ * same-name artist as a contributor (e.g. a stranger tagging K-pop UNIS).
+ * Only checks low-fan singles (fans <= 15) to avoid extra API calls on normal releases.
+ */
+async function filterSuspiciousDeezerSingles(
+  artist: MusicSyncArtist,
+  deezerId: string,
+  releases: DeezerRelease[],
+  opts: { latestOnly: boolean; knownItunesReleases?: DeezerRelease[] }
+): Promise<DeezerRelease[]> {
+  let itunesTitleKeys: Set<string> | null = opts.knownItunesReleases
+    ? new Set(opts.knownItunesReleases.map((r) => normalizeTitleKey(r.title)))
+    : null;
+
+  const ensureItunesKeys = async (): Promise<Set<string>> => {
+    if (itunesTitleKeys) return itunesTitleKeys;
+    const country = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+    const itunes = await fetchItunesDiscographyByArtistName(artist.artist_name, country).catch(() => []);
+    itunesTitleKeys = new Set(itunes.map((r) => normalizeTitleKey(r.title)));
+    return itunesTitleKeys;
+  };
+
+  const kept: DeezerRelease[] = [];
+  for (const rel of releases) {
+    const isSuspicious =
+      rel.type === "single"
+      && typeof rel.fans === "number"
+      && rel.fans <= 15
+      && (!opts.latestOnly || kept.length === 0);
+
+    if (isSuspicious) {
+      const primaryId = await getDeezerAlbumPrimaryArtistId(rel.deezer_album_id);
+      if (primaryId && primaryId !== deezerId) {
+        const itunesKeys = await ensureItunesKeys();
+        if (itunesKeys.size > 0 && !itunesKeys.has(normalizeTitleKey(rel.title))) {
+          continue;
+        }
+      }
+    }
+    kept.push(rel);
+    if (opts.latestOnly) break;
+  }
+  return kept;
+}
+
 async function syncArtistViaDeezer(
   artist: MusicSyncArtist,
   latestOnly: boolean
@@ -143,7 +200,8 @@ async function syncArtistViaDeezer(
   const deezer = await resolveDeezerArtistForSync(artist);
   if (!deezer) return null;
 
-  const discography = await fetchDeezerDiscography(deezer.deezerId);
+  const rawDiscography = await fetchDeezerDiscography(deezer.deezerId);
+  const discography = await filterSuspiciousDeezerSingles(artist, deezer.deezerId, rawDiscography, { latestOnly });
   const latest = discography[0];
   if (!latest) return null;
 
@@ -259,16 +317,192 @@ async function syncArtistViaMusicBrainz(
   return { releasesCount: discography.length, newReleaseAlert };
 }
 
+async function syncArtistViaItunes(
+  artist: MusicSyncArtist,
+  latestOnly: boolean
+): Promise<{ releasesCount: number; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
+  const country = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+  const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, country);
+  const latest = itunesReleases[0];
+  if (!latest) return null;
+
+  if (latestOnly && artist.latest_release_date && normalizedDate(latest.release_date) < normalizedDate(artist.latest_release_date)) {
+    return { releasesCount: itunesReleases.length, newReleaseAlert: null };
+  }
+
+  const mappedAsDeezerShape: DeezerRelease[] = itunesReleases.map((rel) => ({
+    deezer_album_id: `itunes_${rel.itunes_collection_id}`,
+    title: rel.title,
+    type: rel.type,
+    year: rel.year,
+    release_date: rel.release_date,
+    cover_url: rel.cover_url,
+    total_tracks: rel.total_tracks,
+  }));
+
+  const saved = await saveDeezerReleasesToDB(
+    artist.id,
+    artist.spotify_artist_id,
+    latestOnly ? [mappedAsDeezerShape[0]] : mappedAsDeezerShape,
+    latestOnly
+  );
+  if (!saved.success) throw new Error(`Failed to save iTunes releases for ${artist.artist_name}`);
+
+  const updates = latestReleaseUpdates(artist, latest) ?? {};
+  if (Object.keys(updates).length && !await updateFollowArtist(artist.id, updates)) {
+    throw new Error(`Failed to update ${artist.artist_name}`);
+  }
+  let newReleaseAlert: TelegramMusicReleaseAlert | null = null;
+  if (!latestOnly || saved.changed) {
+    const reconcile = await reconcileTrackedReleaseStatus(artist);
+    if (!reconcile.ok) throw new Error("Status update failed");
+    if (reconcile.transitionedFromDoneToInProgress) {
+      newReleaseAlert = {
+        artistName: artist.artist_name,
+        artistType: artist.country,
+        isStarred: Boolean(artist.is_starred),
+        followerCount: artist.follower_count,
+        popularity: artist.popularity,
+        releaseTitle: latest.title,
+        releaseType: latest.type,
+        releaseYear: latest.year,
+        releaseDate: latest.release_date,
+        coverUrl: latest.cover_url,
+      };
+    }
+  }
+  return { releasesCount: itunesReleases.length, newReleaseAlert };
+}
+
+function mergeDiscographies(primary: DeezerRelease[], secondary: DeezerRelease[]): DeezerRelease[] {
+  const candidates = [...primary, ...secondary]
+    .filter((rel) => !isNonOriginalReleaseTitle(rel.title))
+    .sort((a, b) => (isAltVersionTitle(a.title) ? 1 : 0) - (isAltVersionTitle(b.title) ? 1 : 0));
+
+  const seen = new Set<string>();
+  const merged: DeezerRelease[] = [];
+  const normKey = (rel: DeezerRelease) => {
+    const base = stripAltVersionSuffix(rel.title);
+    return `${base.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")}\u0000${rel.year}`;
+  };
+
+  for (const rel of candidates) {
+    const key = normKey(rel);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(rel);
+  }
+  merged.sort((a, b) => {
+    const da = normalizedDate(a.release_date);
+    const db = normalizedDate(b.release_date);
+    return db > da ? 1 : db < da ? -1 : 0;
+  });
+  return merged;
+}
+
+async function syncArtistFullMerged(
+  artist: MusicSyncArtist
+): Promise<{ releasesCount: number; source: "deezer" | "itunes"; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
+  const itunesCountry = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+  const [deezerRes, itunesRes] = await Promise.allSettled([
+    (async () => {
+      const deezer = await resolveDeezerArtistForSync(artist);
+      if (!deezer) return { deezer: null, releases: [] as DeezerRelease[] };
+      const releases = await fetchDeezerDiscography(deezer.deezerId);
+      return { deezer, releases };
+    })(),
+    fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry),
+  ]);
+
+  const deezerData = deezerRes.status === "fulfilled" ? deezerRes.value : { deezer: null, releases: [] as DeezerRelease[] };
+  const itunesReleases: DeezerRelease[] = (itunesRes.status === "fulfilled" ? itunesRes.value : []).map((rel) => ({
+    deezer_album_id: `itunes_${rel.itunes_collection_id}`,
+    title: rel.title,
+    type: rel.type,
+    year: rel.year,
+    release_date: rel.release_date,
+    cover_url: rel.cover_url,
+    total_tracks: rel.total_tracks,
+  }));
+
+  const filteredDeezerReleases = deezerData.deezer
+    ? await filterSuspiciousDeezerSingles(artist, deezerData.deezer.deezerId, deezerData.releases, {
+        latestOnly: false,
+        knownItunesReleases: itunesReleases,
+      })
+    : deezerData.releases;
+
+  const merged = mergeDiscographies(filteredDeezerReleases, itunesReleases);
+  const latest = merged[0];
+  if (!latest) return null;
+
+  const saved = await saveDeezerReleasesToDB(
+    artist.id,
+    artist.spotify_artist_id || (deezerData.deezer ? `dz_${deezerData.deezer.deezerId}` : ""),
+    merged,
+    false
+  );
+  if (!saved.success) throw new Error(`Failed to save releases for ${artist.artist_name}`);
+
+  const updates = latestReleaseUpdates(artist, latest) ?? {};
+  const preferredImage = await resolvePreferredArtistImage(artist, deezerData.deezer?.image_url ?? null);
+  if (preferredImage) updates.image_url = preferredImage;
+
+  if (Object.keys(updates).length && !await updateFollowArtist(artist.id, updates)) {
+    throw new Error(`Failed to update ${artist.artist_name}`);
+  }
+  const reconcile = await reconcileTrackedReleaseStatus(artist);
+  if (!reconcile.ok) throw new Error("Status update failed");
+
+  const newReleaseAlert: TelegramMusicReleaseAlert | null = reconcile.transitionedFromDoneToInProgress
+    ? {
+        artistName: artist.artist_name,
+        artistType: artist.country,
+        isStarred: Boolean(artist.is_starred),
+        followerCount: artist.follower_count,
+        popularity: artist.popularity,
+        releaseTitle: latest.title,
+        releaseType: latest.type,
+        releaseYear: latest.year,
+        releaseDate: latest.release_date,
+        coverUrl: latest.cover_url,
+      }
+    : null;
+
+  return {
+    releasesCount: merged.length,
+    source: deezerData.releases.length > 0 ? "deezer" : "itunes",
+    newReleaseAlert,
+  };
+}
+
 async function syncArtist(artist: MusicSyncArtist, latestOnly: boolean) {
+  if (!latestOnly) {
+    try {
+      const mergedResult = await syncArtistFullMerged(artist);
+      if (mergedResult) return mergedResult;
+    } catch (error) {
+      if (!artist.musicbrainz_artist_id) throw error;
+      console.warn(`[Music sync] Merged Deezer+iTunes failed for ${artist.artist_name}, falling back to MusicBrainz:`, error);
+    }
+    const mbResult = await syncArtistViaMusicBrainz(artist, false);
+    return { ...mbResult, source: "musicbrainz" as const };
+  }
+
   try {
-    const deezerResult = await syncArtistViaDeezer(artist, latestOnly);
+    const deezerResult = await syncArtistViaDeezer(artist, true);
     if (deezerResult) return { ...deezerResult, source: "deezer" as const };
   } catch (error) {
-    // If Deezer fails and the artist has a MusicBrainz ID, fall back gracefully.
-    if (!artist.musicbrainz_artist_id) throw error;
-    console.warn(`[Music sync] Deezer failed for ${artist.artist_name}, falling back to MusicBrainz:`, error);
+    console.warn(`[Music sync] Deezer failed for ${artist.artist_name}, trying iTunes/MusicBrainz:`, error);
   }
-  const mbResult = await syncArtistViaMusicBrainz(artist, latestOnly);
+  try {
+    const itunesResult = await syncArtistViaItunes(artist, true);
+    if (itunesResult) return { ...itunesResult, source: "itunes" as const };
+  } catch (error) {
+    if (!artist.musicbrainz_artist_id) throw error;
+    console.warn(`[Music sync] iTunes failed for ${artist.artist_name}, falling back to MusicBrainz:`, error);
+  }
+  const mbResult = await syncArtistViaMusicBrainz(artist, true);
   return { ...mbResult, source: "musicbrainz" as const };
 }
 

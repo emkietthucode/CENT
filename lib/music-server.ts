@@ -6,6 +6,7 @@ import type { ArtistRelease, MusicArtist, MusicArtistType, MusicPlaylistTrack, N
 import { cleanSpotifyArtistId } from "@/lib/spotify-server";
 import type { MusicBrainzRelease } from "@/lib/musicbrainz-server";
 import type { DeezerRelease } from "@/lib/deezer-server";
+import { isAltVersionTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 
 let musicSupabaseClient: SupabaseClient | null = null;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -83,6 +84,8 @@ export async function getFollowedArtists(): Promise<MusicArtist[]> {
     ...artist,
     country: normalizeMusicArtistType(artist.country),
     is_starred: Boolean(artist.is_starred),
+    badges: Array.isArray(artist.badges) ? artist.badges : [],
+    agency: typeof artist.agency === "string" && artist.agency.trim() ? artist.agency.trim() : null,
   })) as MusicArtist[];
 
   // One tiny PK lookup for tracked release covers so thumbnails render immediately on F5
@@ -198,6 +201,38 @@ function statusFromTrackedRelease(
   return releases[0]?.id === trackedReleaseId ? "done" : "in_progress";
 }
 
+function filterOriginalReleases(
+  releases: ArtistRelease[],
+  trackedReleaseId: string | null | undefined
+): ArtistRelease[] {
+  const withoutRemixes = releases.filter(
+    (rel) => rel.id === trackedReleaseId || !isNonOriginalReleaseTitle(rel.title)
+  );
+
+  // Deduplicate member/alt-version rows (e.g. "DEADLINE (JISOO ver.)") when base title exists in same year.
+  const baseKeys = new Set<string>();
+  for (const rel of withoutRemixes) {
+    if (!isAltVersionTitle(rel.title)) {
+      const base = stripAltVersionSuffix(rel.title)
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]/gu, "");
+      if (base) baseKeys.add(`${base}\u0000${rel.year}`);
+    }
+  }
+
+  return withoutRemixes.filter((rel) => {
+    if (rel.id === trackedReleaseId || !isAltVersionTitle(rel.title)) return true;
+    const base = stripAltVersionSuffix(rel.title)
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]/gu, "");
+    return !baseKeys.has(`${base}\u0000${rel.year}`);
+  });
+}
+
 /**
  * Lấy thông tin 1 nghệ sĩ theo ID (UUID) kèm toàn bộ đĩa nhạc trong DB
  */
@@ -215,9 +250,11 @@ export async function getFollowedArtistById(id: string): Promise<MusicArtist | n
   }
 
   if (data) {
-    data.releases = sortArtistReleases(data.releases);
+    data.releases = filterOriginalReleases(sortArtistReleases(data.releases), data.tracked_release_id);
     data.country = normalizeMusicArtistType(data.country);
     data.is_starred = Boolean(data.is_starred);
+    data.badges = Array.isArray(data.badges) ? data.badges : [];
+    data.agency = typeof data.agency === "string" && data.agency.trim() ? data.agency.trim() : null;
     data.status = statusFromTrackedRelease(data.tracked_release_id, data.releases);
   }
 

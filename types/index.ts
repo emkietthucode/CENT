@@ -171,6 +171,8 @@ export interface MusicArtist {
   country: MusicArtistType;
   status: MusicStatus;
   is_starred?: boolean;
+  badges?: string[];
+  agency?: string | null;
 
   // Tracked progress
   tracked_release_id: string | null;

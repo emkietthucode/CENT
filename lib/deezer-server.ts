@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { MusicReleaseType, ReleaseTrackItem } from "@/types";
+import { isAltVersionTitle, isNonOriginalReleaseTitle, isNonOriginalTrackTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 
 const DEEZER_API = "https://api.deezer.com";
 const DEEZER_ID_RE = /^\d+$/;
@@ -28,6 +29,7 @@ interface DeezerApiAlbum {
   cover_medium?: string;
   cover_big?: string;
   nb_tracks?: number;
+  fans?: number;
 }
 
 export interface DeezerSearchArtist {
@@ -49,6 +51,7 @@ export interface DeezerRelease {
   release_date: string;
   cover_url: string | null;
   total_tracks: number;
+  fans?: number;
 }
 
 export function isDeezerArtistId(value: unknown): value is string {
@@ -242,6 +245,8 @@ export async function fetchDeezerDiscography(artistId: string): Promise<DeezerRe
   const mapped: DeezerRelease[] = [];
   for (const album of albums) {
     if (!album.id || !album.title) continue;
+    const cleanTitle = album.title.trim();
+    if (isNonOriginalReleaseTitle(cleanTitle)) continue;
     const type = mapDeezerRecordType(album.record_type);
     if (!type) continue;
     const date = album.release_date ?? "";
@@ -250,28 +255,48 @@ export async function fetchDeezerDiscography(artistId: string): Promise<DeezerRe
 
     mapped.push({
       deezer_album_id: String(album.id),
-      title: album.title.trim(),
+      title: cleanTitle,
       type,
       year,
       release_date: date,
       cover_url: cleanDeezerPicture(album.cover_medium ?? album.cover_big),
       total_tracks: album.nb_tracks ?? 0,
+      fans: typeof album.fans === "number" ? album.fans : undefined,
     });
   }
 
+  // Prefer base releases over alt-version duplicates (e.g. "(JISOO ver.)")
   mapped.sort((a, b) => {
+    const altDiff = (isAltVersionTitle(a.title) ? 1 : 0) - (isAltVersionTitle(b.title) ? 1 : 0);
+    if (altDiff !== 0) return altDiff;
     const dateA = normalizeReleaseDate(a.release_date);
     const dateB = normalizeReleaseDate(b.release_date);
     return dateB > dateA ? 1 : dateB < dateA ? -1 : 0;
   });
 
   const seen = new Set<string>();
-  return mapped.filter((release) => {
-    const key = `${release.title.toLocaleLowerCase()}\u0000${release.type}\u0000${release.year}`;
+  const deduped = mapped.filter((release) => {
+    const key = `${normalizeName(stripAltVersionSuffix(release.title))}\u0000${release.year}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+
+  return deduped.sort((a, b) => {
+    const dateA = normalizeReleaseDate(a.release_date);
+    const dateB = normalizeReleaseDate(b.release_date);
+    return dateB > dateA ? 1 : dateB < dateA ? -1 : 0;
+  });
+}
+
+export async function getDeezerAlbumPrimaryArtistId(albumId: string): Promise<string | null> {
+  if (!isDeezerArtistId(albumId)) return null;
+  try {
+    const album = await deezerFetch<{ artist?: { id?: number } }>(`/album/${albumId}`, 3600);
+    return typeof album.artist?.id === "number" ? String(album.artist.id) : null;
+  } catch {
+    return null;
+  }
 }
 
 interface DeezerApiTrack {
@@ -323,7 +348,7 @@ export async function fetchDeezerAlbumTracks(albumId: string): Promise<ReleaseTr
     })
   );
 
-  return rawTracks.map((track, idx) => ({
+  const allMapped = rawTracks.map((track, idx) => ({
     deezer_track_id: String(track.id),
     deezer_album_id: albumId,
     title: track.title!.trim(),
@@ -332,6 +357,9 @@ export async function fetchDeezerAlbumTracks(albumId: string): Promise<ReleaseTr
     preview_url: track.preview || null,
     track_position: track.track_position ?? idx + 1,
   }));
+
+  const originalsOnly = allMapped.filter((track) => !isNonOriginalTrackTitle(track.title));
+  return originalsOnly.length > 0 ? originalsOnly : allMapped;
 }
 
 export async function resolveReleaseTracksFromDeezer(
