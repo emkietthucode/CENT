@@ -20,6 +20,9 @@ import {
   X,
   UserPlus,
   AlertTriangle,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import type { ArtistRelease, MusicArtist, MusicArtistType, MusicStatus } from "@/types";
 import { getArtistBadgeStyle, PRESET_ARTIST_BADGES, sortArtistBadges } from "@/components/music-badges";
@@ -50,7 +53,8 @@ import {
 interface CatalogSearchResult {
   musicbrainz_artist_id?: string;
   deezer_artist_id?: string;
-  source?: "deezer" | "musicbrainz";
+  itunes_artist_id?: string;
+  source?: "deezer" | "itunes" | "musicbrainz";
   artist_name: string;
   disambiguation: string;
   area: string;
@@ -77,6 +81,8 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   const [typeFilter, setTypeFilter] = useState<"all" | MusicArtistType>("all");
   const [badgeFilter, setBadgeFilter] = useState<string>("all");
   const [agencyFilter, setAgencyFilter] = useState<string>("all");
+  const [sortField, setSortField] = useState<"artist" | "status">("artist");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncingArtistId, setSyncingArtistId] = useState<string | null>(null);
@@ -130,9 +136,23 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
   }, [artists]);
 
-  // ─── Filter logic ─────────────────────────────────────────────────────────────
+  // ─── Filter & Sort logic ──────────────────────────────────────────────────────
+  const handleSort = (field: "artist" | "status") => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir("asc");
+    }
+  };
+
   const filteredArtists = useMemo(() => {
-    return artists.filter((artist) => {
+    const statusRank: Record<MusicStatus, number> = {
+      in_progress: 0,
+      to_do: 1,
+      done: 2,
+    };
+    const filtered = artists.filter((artist) => {
       const q = searchQuery.toLowerCase();
       const matchesSearch =
         artist.artist_name.toLowerCase().includes(q) ||
@@ -154,14 +174,27 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
 
       return matchesSearch && matchesStatus && matchesType && matchesBadge && matchesAgency;
     });
-  }, [artists, searchQuery, statusFilter, typeFilter, badgeFilter, agencyFilter, showKpopAgencyCol]);
+
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (sortField === "status") {
+        const diff = (statusRank[a.status] - statusRank[b.status]) * dir;
+        if (diff !== 0) return diff;
+        return a.artist_name.localeCompare(b.artist_name, undefined, { sensitivity: "base" });
+      }
+      return a.artist_name.localeCompare(b.artist_name, undefined, { sensitivity: "base" }) * dir;
+    });
+  }, [artists, searchQuery, statusFilter, typeFilter, badgeFilter, agencyFilter, showKpopAgencyCol, sortField, sortDir]);
 
   // ─── Statistics ───────────────────────────────────────────────────────────────
   const stats = useMemo(() => {
-    const total = artists.length;
-    const done = artists.filter((a) => a.status === "done").length;
-    const inProgress = artists.filter((a) => a.status === "in_progress").length;
-    const toDo = artists.filter((a) => a.status === "to_do").length;
+    const scoped = typeFilter === "all"
+      ? artists
+      : artists.filter((a) => a.country === typeFilter);
+    const total = scoped.length;
+    const done = scoped.filter((a) => a.status === "done").length;
+    const inProgress = scoped.filter((a) => a.status === "in_progress").length;
+    const toDo = scoped.filter((a) => a.status === "to_do").length;
     const percentDone = total > 0 ? Math.round((done / total) * 100) : 0;
     const byType: Record<MusicArtistType, number> = {
       KPOP: 0,
@@ -174,7 +207,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
       byType[artist.country] = (byType[artist.country] ?? 0) + 1;
     }
     return { total, done, inProgress, toDo, percentDone, byType };
-  }, [artists]);
+  }, [artists, typeFilter]);
 
   // ─── Handlers ─────────────────────────────────────────────────────────────────
 
@@ -569,7 +602,8 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
 
   // ─── Catalog Search (debounced Deezer search) ─────────────────────────────────
 
-  const handleCatalogSearch = useCallback((query: string) => {
+  const handleCatalogSearch = useCallback((query: string, typeOverride?: MusicArtistType) => {
+    const activeType = typeOverride ?? newArtistType;
     const version = ++searchVersionRef.current;
     setCatalogQuery(query);
     setCatalogError(null);
@@ -581,10 +615,11 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
       return;
     }
 
+    const providerKey = activeType === "VPOP" || activeType === "RAP" ? "itunes-vn" : "deezer";
     setIsSearching(true);
     searchTimerRef.current = setTimeout(async () => {
       try {
-        const cacheKey = `cent:music-search:v3:deezer:${query.trim().toLocaleLowerCase()}`;
+        const cacheKey = `cent:music-search:v4:${providerKey}:${query.trim().toLocaleLowerCase()}`;
         try {
           const cached = JSON.parse(sessionStorage.getItem(cacheKey) ?? "null");
           if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.data)) {
@@ -592,7 +627,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
             return;
           }
         } catch { /* Storage may be unavailable; network search still works. */ }
-        const res = await fetch(`/api/music/search?q=${encodeURIComponent(query.trim())}`);
+        const res = await fetch(`/api/music/search?q=${encodeURIComponent(query.trim())}&type=${encodeURIComponent(activeType)}`);
         const json = await res.json();
         if (version !== searchVersionRef.current) return;
         if (res.ok && json.success && Array.isArray(json.data)) {
@@ -610,7 +645,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
         if (version === searchVersionRef.current) setIsSearching(false);
       }
     }, 400);
-  }, []);
+  }, [newArtistType]);
 
   useEffect(() => {
     return () => {
@@ -621,11 +656,16 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   // ─── Add Artist from catalog result ──────────────────────────────────────────
 
   const getCatalogResultKey = (result: CatalogSearchResult) =>
-    result.deezer_artist_id ? `dz:${result.deezer_artist_id}` : `mb:${result.musicbrainz_artist_id ?? result.artist_name}`;
+    result.itunes_artist_id
+      ? `itunes:${result.itunes_artist_id}`
+      : result.deezer_artist_id
+        ? `dz:${result.deezer_artist_id}`
+        : `mb:${result.musicbrainz_artist_id ?? result.artist_name}`;
 
   const isCatalogResultFollowed = (result: CatalogSearchResult) =>
     artists.some((a) =>
-      (result.deezer_artist_id && a.spotify_artist_id === `dz_${result.deezer_artist_id}`)
+      (result.itunes_artist_id && a.spotify_artist_id === `itunes_${result.itunes_artist_id}`)
+      || (result.deezer_artist_id && a.spotify_artist_id === `dz_${result.deezer_artist_id}`)
       || (result.musicbrainz_artist_id && a.musicbrainz_artist_id === result.musicbrainz_artist_id)
     );
 
@@ -636,22 +676,30 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     setAddingId(resultKey);
     setCatalogError(null);
     try {
-      const payload = result.deezer_artist_id
+      const payload = result.itunes_artist_id
         ? {
-            deezer_artist_id: result.deezer_artist_id,
-            artist_name: result.artist_name,
-            image_url: result.image_url,
-            follower_count: result.follower_count,
-            country: newArtistType,
-          }
-        : {
-            musicbrainz_artist_id: result.musicbrainz_artist_id,
+            itunes_artist_id: result.itunes_artist_id,
             artist_name: result.artist_name,
             image_url: result.image_url,
             genres: result.genres,
-            follower_count: result.follower_count,
             country: newArtistType,
-          };
+          }
+        : result.deezer_artist_id
+          ? {
+              deezer_artist_id: result.deezer_artist_id,
+              artist_name: result.artist_name,
+              image_url: result.image_url,
+              follower_count: result.follower_count,
+              country: newArtistType,
+            }
+          : {
+              musicbrainz_artist_id: result.musicbrainz_artist_id,
+              artist_name: result.artist_name,
+              image_url: result.image_url,
+              genres: result.genres,
+              follower_count: result.follower_count,
+              country: newArtistType,
+            };
 
       const res = await fetch("/api/music/follow", {
         method: "POST",
@@ -767,7 +815,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
               }`}
             >
               <span className="font-mono font-bold text-white">{stats.total}</span>
-              <span>Total</span>
+              <span>{typeFilter === "all" ? "Total" : `${typeFilter} Total`}</span>
             </button>
 
             <button
@@ -1000,9 +1048,39 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
               <thead className="border-b border-border/70 bg-muted/40 text-xs uppercase font-bold text-muted-foreground tracking-wider">
                 <tr>
                   <th className="px-4 py-4 text-center">#</th>
-                  <th className="px-4 py-4 text-left">Artist</th>
+                  <th className="px-4 py-4 text-left">
+                    <button
+                      type="button"
+                      onClick={() => handleSort("artist")}
+                      className={`inline-flex items-center gap-1.5 uppercase tracking-wider transition-colors hover:text-white ${
+                        sortField === "artist" ? "text-white" : ""
+                      }`}
+                    >
+                      <span>Artist</span>
+                      {sortField === "artist" ? (
+                        sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5 text-primary" /> : <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                      ) : (
+                        <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+                      )}
+                    </button>
+                  </th>
                   {showKpopAgencyCol && <th className="px-4 py-4 text-center">Agency</th>}
-                  <th className="px-4 py-4 text-center">Status</th>
+                  <th className="px-4 py-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => handleSort("status")}
+                      className={`inline-flex items-center justify-center gap-1.5 uppercase tracking-wider transition-colors hover:text-white ${
+                        sortField === "status" ? "text-white" : ""
+                      }`}
+                    >
+                      <span>Status</span>
+                      {sortField === "status" ? (
+                        sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5 text-primary" /> : <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                      ) : (
+                        <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+                      )}
+                    </button>
+                  </th>
                   <th className="px-4 py-4 text-center">Track Playlist</th>
                   <th className="px-4 py-4 text-center">Latest Release</th>
                   <th className="px-4 py-4 text-center">Actions</th>
@@ -1192,7 +1270,9 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                 Add Artist
               </DialogTitle>
               <DialogDescription>
-                Search Deezer and add an artist to your private music tracker.
+                {newArtistType === "VPOP" || newArtistType === "RAP"
+                  ? "Search Apple Music VN and add an artist to your private music tracker."
+                  : "Search Deezer and add an artist to your private music tracker."}
               </DialogDescription>
             </DialogHeader>
 
@@ -1203,7 +1283,14 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                   <button
                     key={type}
                     type="button"
-                    onClick={() => setNewArtistType(type)}
+                    onClick={() => {
+                      const prevItunes = newArtistType === "VPOP" || newArtistType === "RAP";
+                      const nextItunes = type === "VPOP" || type === "RAP";
+                      setNewArtistType(type);
+                      if (prevItunes !== nextItunes && catalogQuery.trim().length >= 2) {
+                        handleCatalogSearch(catalogQuery, type);
+                      }
+                    }}
                     className={`rounded-lg px-2 py-2 text-[11px] font-bold transition-colors ${
                       newArtistType === type
                         ? "bg-primary text-primary-foreground"
@@ -1214,7 +1301,11 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">VPOP is selected by default. You can change it later on the artist page.</p>
+              <p className="text-[11px] text-muted-foreground">
+                {newArtistType === "VPOP" || newArtistType === "RAP"
+                  ? "VPOP & RAP search directly via Apple Music VN (official portraits & Vietnamese diacritics)."
+                  : "KPOP, USUK & JPOP search via Deezer with automatic Apple Music fallback."}
+              </p>
             </div>
 
             {/* Search Input */}

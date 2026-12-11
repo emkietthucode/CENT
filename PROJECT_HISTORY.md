@@ -8,6 +8,22 @@ _Last synced with code: 2026-08-24_
 
 ## Change History Log
 
+### 2026-12-12 (cont.) — Direct Apple Music VN search & add for VPOP/RAP
+- **Apple Music VN artist search & follow (`lib/itunes-server.ts`, `lib/music-server.ts`, `app/api/music/search/route.ts`, `app/api/music/follow/route.ts`, `app/api/music/sync/route.ts`, `components/music-client.tsx`):** added `searchItunesArtists`, `getItunesArtist`, `fetchItunesDiscographyByArtistId`, and `itunes_<id>` support. Selecting `VPOP` or `RAP` in the Add Artist modal now searches Apple Music VN directly (with official 600×600 portraits, proper Vietnamese diacritics, and exact ID lookup on add & sync), while `KPOP`/`USUK`/`JPOP` continue using Deezer.
+
+### 2026-12-12 — Apple iTunes VN primary for VPOP/RAP & expanded VPOP release filters
+- **Apple iTunes VN primary for `VPOP` & `RAP` (`app/api/music/sync/route.ts`):** switched `latestOnly` sync (`Sync All` / Cron) and `syncArtistFullMerged` merge priority to prefer Apple iTunes VN first for `VPOP` and `RAP` artists, falling back to Deezer only when iTunes VN returns no catalog.
+- **Expanded original-music filter & feat-aware dedup (`lib/music-filter.ts`):** added VPOP-specific non-original patterns (`Beat`, `Speed Up`, `Lofi`, `Piano Version`, `Live`, `Xuân Phát Tài`, `Thúy Nga`, `#HappyAtHome`, `Mix` in parens/brackets) and stripped `(feat. ...)` / `(ft. ...)` in `stripAltVersionSuffix` so Deezer + iTunes duplicates collapse into a single release.
+- **VPOP DB cleanup:** removed non-original noise and same-year `(feat. ...)` duplicates across all 19 `VPOP` artists in Supabase while preserving `tracked_release_id`.
+
+### 2026-12-08 (cont.) — Type-scoped /music stats, Artist/Status column sorting, Disband sync skip & VPOP catalog sync
+- **Type-scoped summary stats & table sorting (`components/music-client.tsx`):** scoped `Total / Done / In Progress / To Do` counts and the completion bar to the currently selected `typeFilter` (e.g., `KPOP` shows only KPOP totals while `By Type` chips keep global counts), and added clickable sort controls on the `Artist` (`A↔Z`) and `Status` (`In Progress → To Do → Done` / reverse) columns.
+- **Disband/Retired sync skip (`lib/music-server.ts`, `app/api/music/sync/route.ts`):** included `badges` in `MusicSyncArtist` so `latestOnly` sync skips the 180-day Apple iTunes stale-catalog fallback for `Disband` and `Retired` artists.
+- **VPOP catalog cleanup:** migrated `Soobin Hoàng Sơn` → `SOOBIN` (`dz_8621616`), merged missing Apple iTunes VN discography for `SOOBIN`, `Amee`, `Touliver`, `Son Tung M-TP`, `Binz`, `HIEUTHUHAI`, and `Grey D`, and removed polluted `2006 City` from `APJ`.
+
+### 2026-12-08 — Apple iTunes stale-catalog fallback during latestOnly sync
+- **Stale Deezer catalog fallback (`app/api/music/sync/route.ts`):** when `Sync All` / Cron (`latestOnly: true`) sees a Deezer latest release older than 180 days (e.g., artists whose Deezer profile split or stopped updating after switching labels, such as MOMOLAND stuck at 2022), it now cross-checks Apple iTunes and saves any newer release found. Also synced MOMOLAND's full 23-release Apple iTunes discography (2016–2026, including `Great!`, `Fun to the World`, `FESTIVALAND`, `RODEO`, `white spring`, `Still Valid`) and normalized `artist_name` to `MOMOLAND`.
+
 ### 2026-11-30 — Guard against Deezer homonym/spam collaborations
 - **Deezer homonym collab filter (`lib/deezer-server.ts`, `app/api/music/sync/route.ts`):** added `fans` metadata and `getDeezerAlbumPrimaryArtistId` in `lib/deezer-server.ts`, plus `filterSuspiciousDeezerSingles` in `app/api/music/sync/route.ts`. Low-fan Deezer singles (`fans <= 15`) whose primary album artist is not the followed artist are cross-checked against Apple iTunes and dropped if absent from the artist's iTunes catalog (fixing `RAANI MERI` by `Zas` polluting K-pop `UNIS`'s Deezer profile without adding overhead to normal releases).
 

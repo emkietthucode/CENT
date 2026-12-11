@@ -24,6 +24,7 @@ export type MusicSyncArtist = Pick<
   | "artist_name"
   | "country"
   | "is_starred"
+  | "badges"
   | "follower_count"
   | "popularity"
   | "image_url"
@@ -120,7 +121,7 @@ export async function getFollowedArtists(): Promise<MusicArtist[]> {
  * complete release catalogue to be read once before every daily run.
  */
 const SYNC_ARTIST_COLUMNS =
-  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, is_starred, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
+  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, is_starred, badges, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
 const SYNC_ARTIST_COLUMNS_LEGACY =
   "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
 
@@ -131,8 +132,8 @@ export async function getFollowedArtistsForSync(): Promise<MusicSyncArtist[]> {
     .eq("user_id", STATIC_USER_ID)
     .order("artist_name", { ascending: true });
 
-  // Graceful fallback if is_starred migration hasn't been applied yet.
-  if (error?.message?.includes("is_starred")) {
+  // Graceful fallback if optional migrations (is_starred / badges) haven't been applied yet.
+  if (error?.message?.includes("is_starred") || error?.message?.includes("badges")) {
     const fallback = await getMusicSupabaseClient()
       .from("follow_artists")
       .select(SYNC_ARTIST_COLUMNS_LEGACY)
@@ -151,6 +152,7 @@ export async function getFollowedArtistsForSync(): Promise<MusicSyncArtist[]> {
     ...artist,
     country: normalizeMusicArtistType(artist.country),
     is_starred: Boolean(artist.is_starred),
+    badges: Array.isArray(artist.badges) ? (artist.badges as string[]) : [],
   })) as MusicSyncArtist[];
 }
 
@@ -159,7 +161,7 @@ export async function getFollowedArtistForSyncById(id: string): Promise<MusicSyn
     .select(SYNC_ARTIST_COLUMNS)
     .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
 
-  if (error?.message?.includes("is_starred")) {
+  if (error?.message?.includes("is_starred") || error?.message?.includes("badges")) {
     const fallback = await getMusicSupabaseClient().from("follow_artists")
       .select(SYNC_ARTIST_COLUMNS_LEGACY)
       .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
@@ -174,6 +176,7 @@ export async function getFollowedArtistForSyncById(id: string): Promise<MusicSyn
     ...row,
     country: normalizeMusicArtistType(row.country),
     is_starred: Boolean(row.is_starred),
+    badges: Array.isArray(row.badges) ? (row.badges as string[]) : [],
   } as MusicSyncArtist;
 }
 
@@ -271,6 +274,13 @@ export async function findFollowedMusicBrainzArtist(id: string): Promise<string 
 export async function findFollowedDeezerArtist(deezerId: string): Promise<string | null> {
   const { data, error } = await getMusicSupabaseClient().from("follow_artists")
     .select("id").eq("user_id", STATIC_USER_ID).eq("spotify_artist_id", `dz_${deezerId}`).maybeSingle();
+  if (error) throw new Error("Unable to check followed artist");
+  return data?.id ?? null;
+}
+
+export async function findFollowedItunesArtist(itunesId: string): Promise<string | null> {
+  const { data, error } = await getMusicSupabaseClient().from("follow_artists")
+    .select("id").eq("user_id", STATIC_USER_ID).eq("spotify_artist_id", `itunes_${itunesId}`).maybeSingle();
   if (error) throw new Error("Unable to check followed artist");
   return data?.id ?? null;
 }

@@ -28,7 +28,11 @@ import {
   getDeezerArtist,
   type DeezerRelease,
 } from "@/lib/deezer-server";
-import { fetchItunesDiscographyByArtistName } from "@/lib/itunes-server";
+import {
+  extractItunesArtistId,
+  fetchItunesDiscographyByArtistId,
+  fetchItunesDiscographyByArtistName,
+} from "@/lib/itunes-server";
 import { isAltVersionTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 import {
   sendNewMusicReleasesNotification,
@@ -202,8 +206,33 @@ async function syncArtistViaDeezer(
 
   const rawDiscography = await fetchDeezerDiscography(deezer.deezerId);
   const discography = await filterSuspiciousDeezerSingles(artist, deezer.deezerId, rawDiscography, { latestOnly });
-  const latest = discography[0];
+  let latest = discography[0];
   if (!latest) return null;
+
+  // If Deezer's latest release looks stale (> 180 days old) during latestOnly sync,
+  // check Apple iTunes in case Deezer split/stopped updating this artist's catalog (e.g. MOMOLAND 2025-2026).
+  // Skip disbanded/retired artists so we don't waste iTunes requests on inactive groups.
+  const isDisbandedOrRetired = (artist.badges ?? []).some((b) => /^(disband|retired)$/i.test(b.trim()));
+  const latestMs = Date.parse(normalizedDate(latest.release_date));
+  const isStaleOnDeezer = latestOnly && !isDisbandedOrRetired && Number.isFinite(latestMs) && Date.now() - latestMs > 180 * 86_400_000;
+  let releaseToSave: DeezerRelease = latest;
+  if (isStaleOnDeezer) {
+    const itunesCountry = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+    const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []);
+    const itunesLatest = itunesReleases[0];
+    if (itunesLatest && normalizedDate(itunesLatest.release_date) > normalizedDate(latest.release_date)) {
+      latest = {
+        deezer_album_id: `itunes_${itunesLatest.itunes_collection_id}`,
+        title: itunesLatest.title,
+        type: itunesLatest.type,
+        year: itunesLatest.year,
+        release_date: itunesLatest.release_date,
+        cover_url: itunesLatest.cover_url,
+        total_tracks: itunesLatest.total_tracks,
+      };
+      releaseToSave = latest;
+    }
+  }
 
   if (latestOnly && artist.latest_release_date && normalizedDate(latest.release_date) < normalizedDate(artist.latest_release_date)) {
     return { releasesCount: discography.length, newReleaseAlert: null };
@@ -212,7 +241,7 @@ async function syncArtistViaDeezer(
   const saved = await saveDeezerReleasesToDB(
     artist.id,
     artist.spotify_artist_id || `dz_${deezer.deezerId}`,
-    latestOnly ? [latest] : discography,
+    latestOnly ? [releaseToSave] : discography,
     latestOnly
   );
   if (!saved.success) throw new Error(`Failed to save Deezer releases for ${artist.artist_name}`);
@@ -322,7 +351,10 @@ async function syncArtistViaItunes(
   latestOnly: boolean
 ): Promise<{ releasesCount: number; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
   const country = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
-  const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, country);
+  const directItunesId = extractItunesArtistId(artist.spotify_artist_id);
+  const itunesReleases = directItunesId
+    ? await fetchItunesDiscographyByArtistId(directItunesId, country)
+    : await fetchItunesDiscographyByArtistName(artist.artist_name, country);
   const latest = itunesReleases[0];
   if (!latest) return null;
 
@@ -404,14 +436,21 @@ async function syncArtistFullMerged(
   artist: MusicSyncArtist
 ): Promise<{ releasesCount: number; source: "deezer" | "itunes"; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
   const itunesCountry = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+  const directItunesId = extractItunesArtistId(artist.spotify_artist_id);
   const [deezerRes, itunesRes] = await Promise.allSettled([
-    (async () => {
-      const deezer = await resolveDeezerArtistForSync(artist);
-      if (!deezer) return { deezer: null, releases: [] as DeezerRelease[] };
-      const releases = await fetchDeezerDiscography(deezer.deezerId);
-      return { deezer, releases };
-    })(),
-    fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry),
+    // Artists linked directly to an Apple Music ID (itunes_<id>) skip Deezer during full sync
+    // to prevent Deezer homonyms (e.g. Bích Phương vs Bích Phượng) from polluting their catalog.
+    directItunesId
+      ? Promise.resolve({ deezer: null, releases: [] as DeezerRelease[] })
+      : (async () => {
+          const deezer = await resolveDeezerArtistForSync(artist);
+          if (!deezer) return { deezer: null, releases: [] as DeezerRelease[] };
+          const releases = await fetchDeezerDiscography(deezer.deezerId);
+          return { deezer, releases };
+        })(),
+    directItunesId
+      ? fetchItunesDiscographyByArtistId(directItunesId, itunesCountry)
+      : fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry),
   ]);
 
   const deezerData = deezerRes.status === "fulfilled" ? deezerRes.value : { deezer: null, releases: [] as DeezerRelease[] };
@@ -432,7 +471,10 @@ async function syncArtistFullMerged(
       })
     : deezerData.releases;
 
-  const merged = mergeDiscographies(filteredDeezerReleases, itunesReleases);
+  const preferItunesFirst = artist.country === "VPOP" || artist.country === "RAP";
+  const merged = preferItunesFirst
+    ? mergeDiscographies(itunesReleases, filteredDeezerReleases)
+    : mergeDiscographies(filteredDeezerReleases, itunesReleases);
   const latest = merged[0];
   if (!latest) return null;
 
@@ -471,7 +513,11 @@ async function syncArtistFullMerged(
 
   return {
     releasesCount: merged.length,
-    source: deezerData.releases.length > 0 ? "deezer" : "itunes",
+    source: preferItunesFirst && itunesReleases.length > 0
+      ? "itunes"
+      : deezerData.releases.length > 0
+        ? "deezer"
+        : "itunes",
     newReleaseAlert,
   };
 }
@@ -486,6 +532,24 @@ async function syncArtist(artist: MusicSyncArtist, latestOnly: boolean) {
       console.warn(`[Music sync] Merged Deezer+iTunes failed for ${artist.artist_name}, falling back to MusicBrainz:`, error);
     }
     const mbResult = await syncArtistViaMusicBrainz(artist, false);
+    return { ...mbResult, source: "musicbrainz" as const };
+  }
+
+  // VPOP & RAP: prefer Apple iTunes VN first (cleaner Vietnamese diacritics & fewer Deezer homonyms/beats)
+  if (artist.country === "VPOP" || artist.country === "RAP") {
+    try {
+      const itunesResult = await syncArtistViaItunes(artist, true);
+      if (itunesResult) return { ...itunesResult, source: "itunes" as const };
+    } catch (error) {
+      console.warn(`[Music sync] iTunes VN failed for ${artist.artist_name}, trying Deezer:`, error);
+    }
+    try {
+      const deezerResult = await syncArtistViaDeezer(artist, true);
+      if (deezerResult) return { ...deezerResult, source: "deezer" as const };
+    } catch (error) {
+      console.warn(`[Music sync] Deezer failed for ${artist.artist_name}, trying MusicBrainz:`, error);
+    }
+    const mbResult = await syncArtistViaMusicBrainz(artist, true);
     return { ...mbResult, source: "musicbrainz" as const };
   }
 

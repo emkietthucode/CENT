@@ -10,13 +10,19 @@ import {
   saveDeezerReleasesToDB,
   findFollowedMusicBrainzArtist,
   findFollowedDeezerArtist,
+  findFollowedItunesArtist,
   isUuid,
   MUSIC_ARTIST_TYPES,
 } from "@/lib/music-server";
 import type { MusicArtistType } from "@/types";
 import { fetchMusicBrainzDiscography, getMusicBrainzArtist, isMusicBrainzId, resolveArtistImage } from "@/lib/musicbrainz-server";
 import { fetchDeezerDiscography, getDeezerArtist, isDeezerArtistId, type DeezerRelease } from "@/lib/deezer-server";
-import { fetchItunesDiscographyByArtistName } from "@/lib/itunes-server";
+import {
+  fetchItunesDiscographyByArtistId,
+  fetchItunesDiscographyByArtistName,
+  getItunesArtist,
+  isItunesArtistId,
+} from "@/lib/itunes-server";
 
 export async function GET() {
   try {
@@ -35,6 +41,52 @@ export async function POST(request: Request) {
     const body = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ success: false, error: "Invalid request body" }, { status: 400 });
+    }
+    if (body.itunes_artist_id !== undefined) {
+      if (!isItunesArtistId(body.itunes_artist_id) || !MUSIC_ARTIST_TYPES.includes(body.country)) {
+        return NextResponse.json({ success: false, error: "Invalid Apple Music artist ID or artist type" }, { status: 400 });
+      }
+      const existingId = await findFollowedItunesArtist(body.itunes_artist_id);
+      if (existingId) return NextResponse.json({ success: false, error: "Artist already added", id: existingId }, { status: 409 });
+      const itunesCountry = body.country === "VPOP" || body.country === "RAP" ? "VN" : "US";
+      const [artist, itunesReleases] = await Promise.all([
+        getItunesArtist(body.itunes_artist_id, itunesCountry),
+        fetchItunesDiscographyByArtistId(body.itunes_artist_id, itunesCountry),
+      ]);
+      const discography: DeezerRelease[] = itunesReleases.map((rel) => ({
+        deezer_album_id: `itunes_${rel.itunes_collection_id}`,
+        title: rel.title,
+        type: rel.type,
+        year: rel.year,
+        release_date: rel.release_date,
+        cover_url: rel.cover_url,
+        total_tracks: rel.total_tracks,
+      }));
+      const latest = discography[0];
+      const spotifyArtistId = `itunes_${artist.itunes_artist_id}`;
+      const newArtist = await addFollowArtist({
+        spotify_artist_id: spotifyArtistId,
+        musicbrainz_artist_id: null,
+        artist_name: artist.artist_name,
+        image_url: artist.image_url,
+        spotify_url: null,
+        genres: artist.genres,
+        follower_count: 0,
+        country: body.country,
+        latest_release_title: latest?.title ?? null,
+        latest_release_type: latest?.type ?? null,
+        latest_release_year: latest?.year ?? null,
+        latest_release_date: latest?.release_date ?? null,
+        latest_release_checked_at: new Date().toISOString(),
+      });
+      if (!newArtist) return NextResponse.json({ success: false, error: "Failed to add artist" }, { status: 500 });
+      const saved = await saveDeezerReleasesToDB(newArtist.id, spotifyArtistId, discography, false);
+      const artistWithReleases = await getFollowedArtistById(newArtist.id);
+      return NextResponse.json({
+        success: true,
+        data: artistWithReleases ?? newArtist,
+        warning: saved.success ? undefined : "Artist added, but releases could not be saved. Sync again later.",
+      });
     }
     if (body.deezer_artist_id !== undefined) {
       if (!isDeezerArtistId(body.deezer_artist_id) || !MUSIC_ARTIST_TYPES.includes(body.country)) {

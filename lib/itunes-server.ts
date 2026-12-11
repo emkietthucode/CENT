@@ -4,6 +4,75 @@ import type { MusicReleaseType, ReleaseTrackItem } from "@/types";
 import { isAltVersionTitle, isNonOriginalReleaseTitle, isNonOriginalTrackTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 
 const ITUNES_API = "https://itunes.apple.com";
+const ITUNES_ID_RE = /^\d+$/;
+
+interface ItunesArtistResult {
+  wrapperType?: string;
+  artistType?: string;
+  artistId?: number;
+  artistName?: string;
+  artistLinkUrl?: string;
+  primaryGenreName?: string;
+}
+
+export interface ItunesSearchArtist {
+  itunes_artist_id: string;
+  artist_name: string;
+  disambiguation: string;
+  area: string;
+  genres: string[];
+  image_url: string | null;
+  follower_count: number;
+  source: "itunes";
+}
+
+export function isItunesArtistId(value: unknown): value is string {
+  return typeof value === "string" && ITUNES_ID_RE.test(value);
+}
+
+export function extractItunesArtistId(spotifyArtistId: string | null | undefined): string | null {
+  if (!spotifyArtistId) return null;
+  const match = spotifyArtistId.match(/^itunes_(\d+)$/);
+  return match ? match[1] : null;
+}
+
+const artistImageCache = new Map<string, { expiresAt: number; value: string | null }>();
+
+async function fetchAppleMusicArtistImage(artistLinkUrl: string | undefined): Promise<string | null> {
+  if (!artistLinkUrl) return null;
+  const cached = artistImageCache.get(artistLinkUrl);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+  let imageUrl: string | null = null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const response = await fetch(artistLinkUrl, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
+      },
+      signal: controller.signal,
+      next: { revalidate: 86400 },
+    });
+    clearTimeout(timer);
+    if (response.ok) {
+      const html = await response.text();
+      const match =
+        html.match(/<meta\s+property="og:image"\s+content="([^"]+)"/i) ??
+        html.match(/<meta\s+content="([^"]+)"\s+property="og:image"/i);
+      const raw = match?.[1];
+      if (raw && raw.includes("mzstatic.com") && !raw.includes("apple-music") && !raw.includes("social-default")) {
+        imageUrl = raw.replace(/\/\d+x\d+[a-z-]*\.(png|jpg|webp)$/i, "/600x600cc.jpg");
+      }
+    }
+  } catch {
+    imageUrl = null;
+  }
+
+  if (artistImageCache.size >= 300) artistImageCache.delete(artistImageCache.keys().next().value!);
+  artistImageCache.set(artistLinkUrl, { expiresAt: Date.now() + 60 * 60_000, value: imageUrl });
+  return imageUrl;
+}
 
 interface ItunesAlbumResult {
   wrapperType?: string;
@@ -110,35 +179,71 @@ async function itunesFetch<T>(path: string, revalidate = 1800): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-/**
- * Fetch an artist's discography from Apple iTunes Search/Lookup API.
- * Used as fallback when Deezer has 0/hidden albums (e.g., region-locked K-pop catalogs).
- */
-export async function fetchItunesDiscographyByArtistName(
-  artistName: string,
-  country = "US"
-): Promise<ItunesRelease[]> {
-  const targetArtist = normalizeName(artistName);
-  if (!targetArtist) return [];
-
-  const artistParams = new URLSearchParams({
-    term: artistName,
+export async function searchItunesArtists(
+  query: string,
+  country = "VN",
+  limit = 8
+): Promise<ItunesSearchArtist[]> {
+  const params = new URLSearchParams({
+    term: query.trim(),
     entity: "musicArtist",
     country,
-    limit: "5",
+    limit: String(limit),
   });
-  const artistSearch = await itunesFetch<{ results?: { artistId?: number; artistName?: string }[] }>(
-    `/search?${artistParams}`,
+  const data = await itunesFetch<{ results?: ItunesArtistResult[] }>(`/search?${params}`, 900);
+  const valid = (data.results ?? []).filter(
+    (item): item is ItunesArtistResult & { artistId: number; artistName: string } =>
+      typeof item.artistId === "number" && typeof item.artistName === "string"
+  );
+
+  const images = await Promise.all(
+    valid.map((item) => fetchAppleMusicArtistImage(item.artistLinkUrl))
+  );
+
+  return valid.map((item, idx) => ({
+    itunes_artist_id: String(item.artistId),
+    artist_name: item.artistName.trim(),
+    disambiguation: item.primaryGenreName ? `Apple Music · ${item.primaryGenreName}` : "Apple Music",
+    area: country,
+    genres: item.primaryGenreName ? [item.primaryGenreName] : [],
+    image_url: images[idx] ?? null,
+    follower_count: 0,
+    source: "itunes" as const,
+  }));
+}
+
+export async function getItunesArtist(
+  artistId: string,
+  country = "VN"
+): Promise<{
+  itunes_artist_id: string;
+  artist_name: string;
+  image_url: string | null;
+  genres: string[];
+}> {
+  if (!isItunesArtistId(artistId)) throw new Error("Invalid iTunes artist ID");
+  const lookup = await itunesFetch<{ results?: ItunesArtistResult[] }>(
+    `/lookup?id=${artistId}&country=${encodeURIComponent(country)}`,
     3600
   );
+  const artist = (lookup.results ?? []).find((item) => item.artistId && item.artistName);
+  if (!artist?.artistId || !artist.artistName) throw new Error("Apple Music artist not found");
+  const imageUrl = await fetchAppleMusicArtistImage(artist.artistLinkUrl);
+  return {
+    itunes_artist_id: String(artist.artistId),
+    artist_name: artist.artistName.trim(),
+    image_url: imageUrl,
+    genres: artist.primaryGenreName ? [artist.primaryGenreName] : [],
+  };
+}
 
-  const exactArtist = (artistSearch.results ?? []).find(
-    (item) => item.artistId && normalizeName(item.artistName ?? "") === targetArtist
-  );
-  if (!exactArtist?.artistId) return [];
-
+export async function fetchItunesDiscographyByArtistId(
+  artistId: string,
+  country = "VN"
+): Promise<ItunesRelease[]> {
+  if (!isItunesArtistId(artistId)) return [];
   const lookupParams = new URLSearchParams({
-    id: String(exactArtist.artistId),
+    id: artistId,
     entity: "album",
     country,
     limit: "200",
@@ -186,6 +291,36 @@ export async function fetchItunesDiscographyByArtistName(
   });
 
   return deduped.sort((a, b) => (b.release_date > a.release_date ? 1 : b.release_date < a.release_date ? -1 : 0));
+}
+
+/**
+ * Fetch an artist's discography from Apple iTunes Search/Lookup API.
+ * Used as primary for VPOP/RAP and fallback when Deezer has 0/hidden albums.
+ */
+export async function fetchItunesDiscographyByArtistName(
+  artistName: string,
+  country = "US"
+): Promise<ItunesRelease[]> {
+  const targetArtist = normalizeName(artistName);
+  if (!targetArtist) return [];
+
+  const artistParams = new URLSearchParams({
+    term: artistName,
+    entity: "musicArtist",
+    country,
+    limit: "5",
+  });
+  const artistSearch = await itunesFetch<{ results?: { artistId?: number; artistName?: string }[] }>(
+    `/search?${artistParams}`,
+    3600
+  );
+
+  const exactArtist = (artistSearch.results ?? []).find(
+    (item) => item.artistId && normalizeName(item.artistName ?? "") === targetArtist
+  );
+  if (!exactArtist?.artistId) return [];
+
+  return fetchItunesDiscographyByArtistId(String(exactArtist.artistId), country);
 }
 
 /**
