@@ -17,6 +17,7 @@ import { parseOMDBRatings, type OMDBRatings, type OmdbResponse } from "@/lib/omd
 import { fetchOmdb } from "@/lib/omdb-server";
 
 const LOCAL_CACHE_PATH = path.join(process.cwd(), "omdb_local_cache.json");
+const IS_SERVERLESS_READONLY = Boolean(process.env.VERCEL);
 const CACHE_MAX_AGE_DAYS = 7;
 
 type MediaType = "movie" | "tv";
@@ -77,6 +78,7 @@ function saveLocalCache(
   mediaType: MediaType,
   response: OmdbResponse
 ) {
+  if (IS_SERVERLESS_READONLY) return;
   try {
     const cache = readLocalCacheFile();
     cache[cacheKey(tmdbId, mediaType)] = {
@@ -91,6 +93,7 @@ function saveLocalCache(
     fs.writeFileSync(tmpPath, JSON.stringify(cache, null, 2), "utf-8");
     fs.renameSync(tmpPath, LOCAL_CACHE_PATH);
   } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EROFS") return;
     console.error("Failed to write local cache file:", err);
   }
 }

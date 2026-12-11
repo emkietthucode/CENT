@@ -10,6 +10,7 @@ _Last synced with code: 2026-08-24_
 
 ### 2026-12-12 (cont.) — Direct Apple Music VN search & add for VPOP/RAP
 - **Apple Music VN artist search & follow (`lib/itunes-server.ts`, `lib/music-server.ts`, `app/api/music/search/route.ts`, `app/api/music/follow/route.ts`, `app/api/music/sync/route.ts`, `components/music-client.tsx`):** added `searchItunesArtists`, `getItunesArtist`, `fetchItunesDiscographyByArtistId`, and `itunes_<id>` support. Selecting `VPOP` or `RAP` in the Add Artist modal now searches Apple Music VN directly (with official 600×600 portraits, proper Vietnamese diacritics, and exact ID lookup on add & sync), while `KPOP`/`USUK`/`JPOP` continue using Deezer.
+- **Read-only serverless OMDb cache guard (`lib/ratings-server.ts`):** skipped local `omdb_local_cache.json` writes when `process.env.VERCEL` is set (and silenced `EROFS`), eliminating read-only filesystem error spam in Vercel `/api/omdb` logs while keeping local atomic cache writes and Supabase `omdb_cache` intact.
 
 ### 2026-12-12 — Apple iTunes VN primary for VPOP/RAP & expanded VPOP release filters
 - **Apple iTunes VN primary for `VPOP` & `RAP` (`app/api/music/sync/route.ts`):** switched `latestOnly` sync (`Sync All` / Cron) and `syncArtistFullMerged` merge priority to prefer Apple iTunes VN first for `VPOP` and `RAP` artists, falling back to Deezer only when iTunes VN returns no catalog.
