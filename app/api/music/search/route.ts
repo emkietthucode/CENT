@@ -15,7 +15,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const useItunesVN = type === "VPOP" || type === "RAP";
+    const useItunesVN = type === "VPOP";
     const results = useItunesVN
       ? await searchItunesArtists(q, "VN", 8)
       : await searchDeezerArtists(q, 8);

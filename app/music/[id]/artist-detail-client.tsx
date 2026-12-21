@@ -28,7 +28,7 @@ import { MusicAgencyLogo } from "@/components/music-agency-logo";
 import { Button } from "@/components/ui/button";
 import { MusicPreviewPlayer, type PreviewTrackNowPlaying } from "@/components/music-preview-player";
 
-const MUSIC_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "RAP", "JPOP"];
+const MUSIC_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "JPOP"];
 
 interface ArtistDetailClientProps {
   artist: MusicArtist;

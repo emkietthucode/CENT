@@ -136,7 +136,7 @@ export type NewDiaryEntry = Omit<DiaryEntry, 'id' | 'created_at'>;
 
 export type MusicGender = "male" | "female" | "mix" | "unknown";
 export type MusicStatus = "to_do" | "in_progress" | "done";
-export type MusicArtistType = "KPOP" | "USUK" | "VPOP" | "RAP" | "JPOP";
+export type MusicArtistType = "KPOP" | "USUK" | "VPOP" | "JPOP";
 export type MusicReleaseType = "single" | "ep" | "album" | "other";
 
 export interface ArtistRelease {

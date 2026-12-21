@@ -18,7 +18,7 @@ import type { MusicArtistType, MusicPlaylistTrack } from "@/types";
 import { Input } from "@/components/ui/input";
 import { MusicPreviewPlayer, type PreviewTrackNowPlaying } from "@/components/music-preview-player";
 
-const MUSIC_TYPES: MusicArtistType[] = ["VPOP", "KPOP", "USUK", "RAP", "JPOP"];
+const MUSIC_TYPES: MusicArtistType[] = ["VPOP", "KPOP", "USUK", "JPOP"];
 
 interface PlaylistsClientProps {
   initialTracks: MusicPlaylistTrack[];
@@ -42,7 +42,7 @@ export function PlaylistsClient({ initialTracks, initialType }: PlaylistsClientP
   const [isPlaying, setIsPlaying] = useState(false);
 
   const countByType = useMemo(() => {
-    const counts: Record<MusicArtistType, number> = { VPOP: 0, KPOP: 0, USUK: 0, RAP: 0, JPOP: 0 };
+    const counts: Record<MusicArtistType, number> = { VPOP: 0, KPOP: 0, USUK: 0, JPOP: 0 };
     for (const track of tracks) {
       counts[track.playlist_type] = (counts[track.playlist_type] ?? 0) + 1;
     }

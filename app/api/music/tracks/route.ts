@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     }
 
     // Prefer Apple iTunes first (fast 1-call tracklist + non-expiring 30s .m4a previews + no region blocks like IZ*ONE/BLACKPINK/Cherry Bullet).
-    const primaryStore = artistType === "VPOP" || artistType === "RAP" ? "VN" : "US";
+    const primaryStore = artistType === "VPOP" ? "VN" : "US";
     let tracks = await resolveReleaseTracksFromItunes(artistName, releaseTitle, primaryStore);
     if (tracks.length === 0 && primaryStore !== "VN") {
       tracks = await resolveReleaseTracksFromItunes(artistName, releaseTitle, "VN");

@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       }
       const existingId = await findFollowedItunesArtist(body.itunes_artist_id);
       if (existingId) return NextResponse.json({ success: false, error: "Artist already added", id: existingId }, { status: 409 });
-      const itunesCountry = body.country === "VPOP" || body.country === "RAP" ? "VN" : "US";
+      const itunesCountry = body.country === "VPOP" ? "VN" : "US";
       const [artist, itunesReleases] = await Promise.all([
         getItunesArtist(body.itunes_artist_id, itunesCountry),
         fetchItunesDiscographyByArtistId(body.itunes_artist_id, itunesCountry),
@@ -100,7 +100,7 @@ export async function POST(request: Request) {
       ]);
       let discography: DeezerRelease[] = deezerDiscography;
       if (discography.length === 0) {
-        const itunesCountry = body.country === "VPOP" || body.country === "RAP" ? "VN" : "US";
+        const itunesCountry = body.country === "VPOP" ? "VN" : "US";
         const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []);
         discography = itunesReleases.map((rel) => ({
           deezer_album_id: `itunes_${rel.itunes_collection_id}`,

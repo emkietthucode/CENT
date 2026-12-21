@@ -48,23 +48,37 @@ const SPOTIFY_ID_RE = /^[A-Za-z0-9]{22}$/;
 /**
  * Weekly schedule by Vietnam weekday (Asia/Ho_Chi_Minh, 13:00 VN / 06:00 UTC):
  * - Daily: all starred (`is_starred = true`) artists
- * - Mon (1): RAP (Vietnamese rap weekend drops)
+ * - Mon (1): artists tagged with the `RAP` badge (kept separate from Sunday VPOP)
  * - Wed (3): JPOP (New Release Wednesday in Japan)
  * - Fri (5): KPOP (KPOP Friday 11:00-12:00 VN drops)
  * - Sat (6): USUK (New Music Friday full coverage across US/UK timezones)
- * - Sun (0): VPOP (Thu/Fri/Sat evening Vietnamese drops)
+ * - Sun (0): VPOP (excluding artists with the `RAP` badge, which run on Monday)
  */
 const WEEKLY_TYPE_SCHEDULE: Partial<Record<number, MusicArtistType[]>> = {
   0: ["VPOP"],
-  1: ["RAP"],
   3: ["JPOP"],
   5: ["KPOP"],
   6: ["USUK"],
 };
 
+const RAP_BADGE_CRON_WEEKDAY = 1; // Monday VN
+
 function getVietnamWeekday(now = new Date()): number {
   const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
   return vnTime.getUTCDay();
+}
+
+function getVietnamDayOfMonth(now = new Date()): number {
+  const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return vnTime.getUTCDate();
+}
+
+function isDisbandedOrRetiredArtist(artist: Pick<MusicSyncArtist, "badges">): boolean {
+  return (artist.badges ?? []).some((b) => /^(disband|retired)$/i.test(b.trim()));
+}
+
+function hasRapBadge(artist: Pick<MusicSyncArtist, "badges">): boolean {
+  return (artist.badges ?? []).some((b) => /^rap$/i.test(b.trim()));
 }
 
 function normalizedDate(date: string | null | undefined): string {
@@ -97,6 +111,16 @@ function latestReleaseUpdates(
     latest_release_date: latest.release_date,
     latest_release_checked_at: new Date().toISOString(),
   };
+}
+
+function shouldSendReleaseAlert(
+  artist: MusicSyncArtist,
+  latest: Pick<MusicBrainzRelease | DeezerRelease, "release_date">,
+  transitionedFromDoneToInProgress: boolean
+): boolean {
+  if (transitionedFromDoneToInProgress) return true;
+  if (!artist.latest_release_date) return false;
+  return normalizedDate(latest.release_date) > normalizedDate(artist.latest_release_date);
 }
 
 /**
@@ -168,7 +192,7 @@ async function filterSuspiciousDeezerSingles(
 
   const ensureItunesKeys = async (): Promise<Set<string>> => {
     if (itunesTitleKeys) return itunesTitleKeys;
-    const country = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+    const country = artist.country === "VPOP" ? "VN" : "US";
     const itunes = await fetchItunesDiscographyByArtistName(artist.artist_name, country).catch(() => []);
     itunesTitleKeys = new Set(itunes.map((r) => normalizeTitleKey(r.title)));
     return itunesTitleKeys;
@@ -212,12 +236,12 @@ async function syncArtistViaDeezer(
   // If Deezer's latest release looks stale (> 180 days old) during latestOnly sync,
   // check Apple iTunes in case Deezer split/stopped updating this artist's catalog (e.g. MOMOLAND 2025-2026).
   // Skip disbanded/retired artists so we don't waste iTunes requests on inactive groups.
-  const isDisbandedOrRetired = (artist.badges ?? []).some((b) => /^(disband|retired)$/i.test(b.trim()));
+  const isDisbandedOrRetired = isDisbandedOrRetiredArtist(artist);
   const latestMs = Date.parse(normalizedDate(latest.release_date));
   const isStaleOnDeezer = latestOnly && !isDisbandedOrRetired && Number.isFinite(latestMs) && Date.now() - latestMs > 180 * 86_400_000;
   let releaseToSave: DeezerRelease = latest;
   if (isStaleOnDeezer) {
-    const itunesCountry = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+    const itunesCountry = artist.country === "VPOP" ? "VN" : "US";
     const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []);
     const itunesLatest = itunesReleases[0];
     if (itunesLatest && normalizedDate(itunesLatest.release_date) > normalizedDate(latest.release_date)) {
@@ -257,7 +281,7 @@ async function syncArtistViaDeezer(
   if (!latestOnly || saved.changed) {
     const reconcile = await reconcileTrackedReleaseStatus(artist);
     if (!reconcile.ok) throw new Error("Status update failed");
-    if (reconcile.transitionedFromDoneToInProgress) {
+    if (shouldSendReleaseAlert(artist, latest, reconcile.transitionedFromDoneToInProgress)) {
       newReleaseAlert = {
         artistName: artist.artist_name,
         artistType: artist.country,
@@ -328,7 +352,7 @@ async function syncArtistViaMusicBrainz(
   if (!latestOnly || saved.changed) {
     const reconcile = await reconcileTrackedReleaseStatus(targetArtist);
     if (!reconcile.ok) throw new Error("Status update failed");
-    if (reconcile.transitionedFromDoneToInProgress) {
+    if (shouldSendReleaseAlert(targetArtist, latest, reconcile.transitionedFromDoneToInProgress)) {
       newReleaseAlert = {
         artistName: targetArtist.artist_name,
         artistType: targetArtist.country,
@@ -350,7 +374,7 @@ async function syncArtistViaItunes(
   artist: MusicSyncArtist,
   latestOnly: boolean
 ): Promise<{ releasesCount: number; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
-  const country = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+  const country = artist.country === "VPOP" ? "VN" : "US";
   const directItunesId = extractItunesArtistId(artist.spotify_artist_id);
   const itunesReleases = directItunesId
     ? await fetchItunesDiscographyByArtistId(directItunesId, country)
@@ -388,7 +412,7 @@ async function syncArtistViaItunes(
   if (!latestOnly || saved.changed) {
     const reconcile = await reconcileTrackedReleaseStatus(artist);
     if (!reconcile.ok) throw new Error("Status update failed");
-    if (reconcile.transitionedFromDoneToInProgress) {
+    if (shouldSendReleaseAlert(artist, latest, reconcile.transitionedFromDoneToInProgress)) {
       newReleaseAlert = {
         artistName: artist.artist_name,
         artistType: artist.country,
@@ -435,7 +459,7 @@ function mergeDiscographies(primary: DeezerRelease[], secondary: DeezerRelease[]
 async function syncArtistFullMerged(
   artist: MusicSyncArtist
 ): Promise<{ releasesCount: number; source: "deezer" | "itunes"; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
-  const itunesCountry = artist.country === "VPOP" || artist.country === "RAP" ? "VN" : "US";
+  const itunesCountry = artist.country === "VPOP" ? "VN" : "US";
   const directItunesId = extractItunesArtistId(artist.spotify_artist_id);
   const [deezerRes, itunesRes] = await Promise.allSettled([
     // Artists linked directly to an Apple Music ID (itunes_<id>) skip Deezer during full sync
@@ -471,7 +495,7 @@ async function syncArtistFullMerged(
       })
     : deezerData.releases;
 
-  const preferItunesFirst = artist.country === "VPOP" || artist.country === "RAP";
+  const preferItunesFirst = artist.country === "VPOP";
   const merged = preferItunesFirst
     ? mergeDiscographies(itunesReleases, filteredDeezerReleases)
     : mergeDiscographies(filteredDeezerReleases, itunesReleases);
@@ -496,7 +520,11 @@ async function syncArtistFullMerged(
   const reconcile = await reconcileTrackedReleaseStatus(artist);
   if (!reconcile.ok) throw new Error("Status update failed");
 
-  const newReleaseAlert: TelegramMusicReleaseAlert | null = reconcile.transitionedFromDoneToInProgress
+  const newReleaseAlert: TelegramMusicReleaseAlert | null = shouldSendReleaseAlert(
+    artist,
+    latest,
+    reconcile.transitionedFromDoneToInProgress
+  )
     ? {
         artistName: artist.artist_name,
         artistType: artist.country,
@@ -535,8 +563,8 @@ async function syncArtist(artist: MusicSyncArtist, latestOnly: boolean) {
     return { ...mbResult, source: "musicbrainz" as const };
   }
 
-  // VPOP & RAP: prefer Apple iTunes VN first (cleaner Vietnamese diacritics & fewer Deezer homonyms/beats)
-  if (artist.country === "VPOP" || artist.country === "RAP") {
+  // VPOP: prefer Apple iTunes VN first (cleaner Vietnamese diacritics & fewer Deezer homonyms/beats)
+  if (artist.country === "VPOP") {
     try {
       const itunesResult = await syncArtistViaItunes(artist, true);
       if (itunesResult) return { ...itunesResult, source: "itunes" as const };
@@ -599,35 +627,45 @@ async function runSyncAll(
   onProgress?.({ type: "start", current: 0, total });
 
   let synced = 0;
+  let completed = 0;
   const failedArtists: string[] = [];
   const telegramAlerts: TelegramMusicReleaseAlert[] = [];
 
-  for (let i = 0; i < artists.length; i += 1) {
-    const artist = artists[i];
-    try {
-      const result = await syncArtist(artist, true);
-      synced += 1;
-      if (result.newReleaseAlert) {
-        telegramAlerts.push(result.newReleaseAlert);
-      }
-      onProgress?.({
-        type: "progress",
-        current: i + 1,
-        total,
-        artistName: artist.artist_name,
-        status: "synced",
-      });
-    } catch (error) {
-      console.error(`[Music sync] ${artist.artist_name}:`, error);
-      failedArtists.push(artist.artist_name);
-      onProgress?.({
-        type: "progress",
-        current: i + 1,
-        total,
-        artistName: artist.artist_name,
-        status: "failed",
-      });
-    }
+  // Process up to 3 artists concurrently so Supabase & Apple Music I/O overlap cleanly
+  // while Deezer's internal 120ms requestQueue still prevents rate-limit bursts.
+  const SYNC_CONCURRENCY = 3;
+  for (let i = 0; i < artists.length; i += SYNC_CONCURRENCY) {
+    const batch = artists.slice(i, i + SYNC_CONCURRENCY);
+    await Promise.all(
+      batch.map(async (artist) => {
+        try {
+          const result = await syncArtist(artist, true);
+          synced += 1;
+          completed += 1;
+          if (result.newReleaseAlert) {
+            telegramAlerts.push(result.newReleaseAlert);
+          }
+          onProgress?.({
+            type: "progress",
+            current: completed,
+            total,
+            artistName: artist.artist_name,
+            status: "synced",
+          });
+        } catch (error) {
+          console.error(`[Music sync] ${artist.artist_name}:`, error);
+          failedArtists.push(artist.artist_name);
+          completed += 1;
+          onProgress?.({
+            type: "progress",
+            current: completed,
+            total,
+            artistName: artist.artist_name,
+            status: "failed",
+          });
+        }
+      })
+    );
   }
 
   const telegramResult = telegramAlerts.length > 0
@@ -760,22 +798,55 @@ export async function GET(request: Request) {
     const onlyStarred = searchParams.get("starred") === "true";
     const explicitType = searchParams.get("type")?.trim().toUpperCase();
 
-    if (explicitType && !MUSIC_ARTIST_TYPES.includes(explicitType as MusicArtistType)) {
+    if (explicitType && explicitType !== "RAP" && !MUSIC_ARTIST_TYPES.includes(explicitType as MusicArtistType)) {
       return NextResponse.json({ success: false, error: "Invalid artist type filter" }, { status: 400 });
     }
 
-    const scheduledTypes = WEEKLY_TYPE_SCHEDULE[getVietnamWeekday()] ?? [];
+    const weekday = getVietnamWeekday();
+    const scheduledTypes = WEEKLY_TYPE_SCHEDULE[weekday] ?? [];
+    const isRapDay = weekday === RAP_BADGE_CRON_WEEKDAY;
+    // Check Disband/Retired artists once a month (during the 1st week of each month, days 1-7 VN)
+    // so anniversary comebacks are still caught without slowing down regular weekly cron runs.
+    const includeDisbanded = forceAll || getVietnamDayOfMonth() <= 7;
+    const isEligibleActivity = (artist: MusicSyncArtist) =>
+      includeDisbanded || Boolean(artist.is_starred) || !isDisbandedOrRetiredArtist(artist);
+
     const filterFn = forceAll
       ? undefined
       : onlyStarred
         ? (artist: MusicSyncArtist) => Boolean(artist.is_starred)
-        : explicitType
-          ? (artist: MusicSyncArtist) => artist.country === explicitType
-          : (artist: MusicSyncArtist) => Boolean(artist.is_starred) || scheduledTypes.includes(artist.country);
+        : explicitType === "RAP"
+          ? (artist: MusicSyncArtist) => hasRapBadge(artist) && isEligibleActivity(artist)
+          : explicitType
+            ? (artist: MusicSyncArtist) =>
+                artist.country === explicitType
+                && !(explicitType === "VPOP" && hasRapBadge(artist))
+                && isEligibleActivity(artist)
+            : (artist: MusicSyncArtist) => {
+                if (artist.is_starred) return true;
+                if (!isEligibleActivity(artist)) return false;
+                // Monday is dedicated to RAP-badged artists; Sunday VPOP excludes RAP-badged artists
+                if (isRapDay) return hasRapBadge(artist);
+                if (scheduledTypes.includes("VPOP") && artist.country === "VPOP") {
+                  return !hasRapBadge(artist);
+                }
+                return scheduledTypes.includes(artist.country);
+              };
 
     const { status, summary } = await runSyncAll(undefined, filterFn);
+    const activeScheduleLabels = forceAll
+      ? [...MUSIC_ARTIST_TYPES, "RAP"]
+      : explicitType
+        ? [explicitType]
+        : isRapDay
+          ? ["RAP"]
+          : scheduledTypes;
     return NextResponse.json(
-      { ...summary, scheduledTypes: forceAll ? MUSIC_ARTIST_TYPES : explicitType ? [explicitType] : scheduledTypes },
+      {
+        ...summary,
+        scheduledTypes: activeScheduleLabels,
+        includedDisbanded: includeDisbanded,
+      },
       { status }
     );
   } catch (error) {

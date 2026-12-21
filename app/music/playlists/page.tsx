@@ -14,7 +14,7 @@ export default async function MusicPlaylistsPage({
   const params = await searchParams;
   const rawType = params.type?.trim().toUpperCase();
   const initialType: MusicArtistType =
-    rawType && ["KPOP", "USUK", "VPOP", "RAP", "JPOP"].includes(rawType)
+    rawType && ["KPOP", "USUK", "VPOP", "JPOP"].includes(rawType)
       ? (rawType as MusicArtistType)
       : "VPOP";
 

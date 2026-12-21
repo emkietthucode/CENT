@@ -15,7 +15,7 @@ export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
 
-export const MUSIC_ARTIST_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "RAP", "JPOP"];
+export const MUSIC_ARTIST_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "JPOP"];
 export type MusicSyncArtist = Pick<
   MusicArtist,
   | "id"

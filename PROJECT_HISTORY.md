@@ -8,6 +8,17 @@ _Last synced with code: 2026-08-24_
 
 ## Change History Log
 
+### 2026-12-21 (3) — Convert RAP from artist Type to Badge with dedicated Monday Cron
+- **Removed `RAP` from `MusicArtistType` (`types/index.ts`, `lib/music-server.ts`, `components/music-client.tsx`, `app/music/[id]/artist-detail-client.tsx`, `app/music/playlists/*`, `app/api/music/*`):** narrowed artist types to `KPOP`, `USUK`, `VPOP`, `JPOP` (legacy `RAP` rows normalize to `VPOP`) and added `"RAP"` as a styled preset in `components/music-badges.ts`.
+- **Dedicated Monday Cron for `RAP`-badged artists (`app/api/music/sync/route.ts`):** Monday (`weekday === 1` VN) now scans all artists carrying the `RAP` badge (supporting `?type=RAP` override), while Sunday (`VPOP`) explicitly excludes `RAP`-badged artists so they remain separated from regular `VPOP` syncs.
+
+### 2026-12-21 (cont.) — New Releases (14-day) notification bell, Latest Release sort & Cron concurrency
+- **New Releases notification center & Latest Release sort (`components/music-client.tsx`):** added a `Latest Release` sortable column (defaulting to newest-first) with full `YYYY-MM-DD` date display + `NEW` pill for releases within the last 14 days, plus a header Notification Bell button with live count badge opening a 14-day New Releases dialog (filterable by `All`/`KPOP`/`VPOP`/etc., linking directly to `/music/[id]`).
+- **Faster Cron with monthly Disband/Retired check (`app/api/music/sync/route.ts`):** updated `runSyncAll` to process artists in bounded parallel batches of 3 (relying on Deezer's internal 120ms request queue), and updated the daily Cron filter to skip `Disband`/`Retired` artists during regular weeks while still checking them automatically during the 1st week of every month (days 1–7 VN) so anniversary comebacks are never missed.
+
+### 2026-12-21 — Telegram new-release alerts for all followed artists (all statuses)
+- **All-status Telegram notifications (`app/api/music/sync/route.ts`, `lib/telegram-server.ts`):** updated `shouldSendReleaseAlert` across Deezer, Apple Music, MusicBrainz, and merged sync paths so Telegram alerts fire for any followed artist (`To Do`, `In Progress`, or `Done`) whenever a strictly newer `release_date` is discovered (or when `Done` transitions to `In Progress`), while avoiding repeat alerts on unchanged releases or first-time backfills (`latest_release_date === null`). Updated the Telegram caption footer to reflect all-status alerts.
+
 ### 2026-12-12 (cont.) — Direct Apple Music VN search & add for VPOP/RAP
 - **Apple Music VN artist search & follow (`lib/itunes-server.ts`, `lib/music-server.ts`, `app/api/music/search/route.ts`, `app/api/music/follow/route.ts`, `app/api/music/sync/route.ts`, `components/music-client.tsx`):** added `searchItunesArtists`, `getItunesArtist`, `fetchItunesDiscographyByArtistId`, and `itunes_<id>` support. Selecting `VPOP` or `RAP` in the Add Artist modal now searches Apple Music VN directly (with official 600×600 portraits, proper Vietnamese diacritics, and exact ID lookup on add & sync), while `KPOP`/`USUK`/`JPOP` continue using Deezer.
 - **Read-only serverless OMDb cache guard (`lib/ratings-server.ts`):** skipped local `omdb_local_cache.json` writes when `process.env.VERCEL` is set (and silenced `EROFS`), eliminating read-only filesystem error spam in Vercel `/api/omdb` logs while keeping local atomic cache writes and Supabase `omdb_cache` intact.

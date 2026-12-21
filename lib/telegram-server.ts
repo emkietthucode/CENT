@@ -86,7 +86,7 @@ function buildGroupCaption(
   if (overflowCount > 0) {
     lines.push("", `<i>…và ${overflowCount} nghệ sĩ khác.</i>`);
   }
-  lines.push("", "Status: <b>Done</b> → <b>In Progress</b>");
+  lines.push("", "🔔 Phát hành mới trong danh sách theo dõi CENT");
   return lines.join("\n");
 }
 

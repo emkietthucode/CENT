@@ -23,6 +23,7 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  Bell,
 } from "lucide-react";
 import type { ArtistRelease, MusicArtist, MusicArtistType, MusicStatus } from "@/types";
 import { getArtistBadgeStyle, PRESET_ARTIST_BADGES, sortArtistBadges } from "@/components/music-badges";
@@ -69,7 +70,7 @@ interface MusicClientProps {
   initialLoadError?: string;
 }
 
-const MUSIC_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "RAP", "JPOP"];
+const MUSIC_TYPES: MusicArtistType[] = ["KPOP", "USUK", "VPOP", "JPOP"];
 const subscribeToClient = () => () => {};
 
 export function MusicClient({ initialArtists, initialLoadError }: MusicClientProps) {
@@ -81,8 +82,10 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
   const [typeFilter, setTypeFilter] = useState<"all" | MusicArtistType>("all");
   const [badgeFilter, setBadgeFilter] = useState<string>("all");
   const [agencyFilter, setAgencyFilter] = useState<string>("all");
-  const [sortField, setSortField] = useState<"artist" | "status">("artist");
+  const [sortField, setSortField] = useState<"artist" | "status" | "latest_release">("artist");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [notifTypeFilter, setNotifTypeFilter] = useState<"all" | MusicArtistType>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncingArtistId, setSyncingArtistId] = useState<string | null>(null);
@@ -136,13 +139,54 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     return [...seen.values()].sort((a, b) => a.localeCompare(b));
   }, [artists]);
 
+  // ─── Recent releases helper (last 14 days) ────────────────────────────────────
+  const RECENT_DAYS_WINDOW = 14;
+  const getReleaseAgeDays = useCallback((dateStr: string | null | undefined): number | null => {
+    if (!mounted || !dateStr) return null;
+    const normalized = /^\d{4}$/.test(dateStr)
+      ? `${dateStr}-01-01`
+      : /^\d{4}-\d{2}$/.test(dateStr)
+        ? `${dateStr}-01`
+        : dateStr;
+    const ms = Date.parse(`${normalized}T00:00:00Z`);
+    if (!Number.isFinite(ms)) return null;
+    const diffDays = Math.floor((Date.now() - ms) / 86_400_000);
+    return diffDays;
+  }, [mounted]);
+
+  const recentReleases = useMemo(() => {
+    if (!mounted) return [];
+    return artists
+      .map((artist) => ({
+        artist,
+        ageDays: getReleaseAgeDays(artist.latest_release_date),
+      }))
+      .filter((entry): entry is { artist: MusicArtist; ageDays: number } =>
+        entry.ageDays !== null
+        && entry.ageDays >= -1
+        && entry.ageDays <= RECENT_DAYS_WINDOW
+        && Boolean(entry.artist.latest_release_title)
+      )
+      .sort((a, b) => {
+        const da = a.artist.latest_release_date ?? "";
+        const db = b.artist.latest_release_date ?? "";
+        if (db !== da) return db.localeCompare(da);
+        return a.artist.artist_name.localeCompare(b.artist.artist_name, undefined, { sensitivity: "base" });
+      });
+  }, [artists, mounted, getReleaseAgeDays]);
+
+  const filteredRecentReleases = useMemo(() => {
+    if (notifTypeFilter === "all") return recentReleases;
+    return recentReleases.filter((entry) => entry.artist.country === notifTypeFilter);
+  }, [recentReleases, notifTypeFilter]);
+
   // ─── Filter & Sort logic ──────────────────────────────────────────────────────
-  const handleSort = (field: "artist" | "status") => {
+  const handleSort = (field: "artist" | "status" | "latest_release") => {
     if (sortField === field) {
       setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
       setSortField(field);
-      setSortDir("asc");
+      setSortDir(field === "latest_release" ? "desc" : "asc");
     }
   };
 
@@ -176,9 +220,21 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
     });
 
     const dir = sortDir === "asc" ? 1 : -1;
+    const sortableReleaseDate = (artist: MusicArtist) => {
+      const raw = artist.latest_release_date;
+      if (!raw) return artist.latest_release_year ? `${artist.latest_release_year}-01-01` : "0000-00-00";
+      if (/^\d{4}$/.test(raw)) return `${raw}-01-01`;
+      if (/^\d{4}-\d{2}$/.test(raw)) return `${raw}-01`;
+      return raw;
+    };
     return [...filtered].sort((a, b) => {
       if (sortField === "status") {
         const diff = (statusRank[a.status] - statusRank[b.status]) * dir;
+        if (diff !== 0) return diff;
+        return a.artist_name.localeCompare(b.artist_name, undefined, { sensitivity: "base" });
+      }
+      if (sortField === "latest_release") {
+        const diff = sortableReleaseDate(a).localeCompare(sortableReleaseDate(b)) * dir;
         if (diff !== 0) return diff;
         return a.artist_name.localeCompare(b.artist_name, undefined, { sensitivity: "base" });
       }
@@ -200,7 +256,6 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
       KPOP: 0,
       USUK: 0,
       VPOP: 0,
-      RAP: 0,
       JPOP: 0,
     };
     for (const artist of artists) {
@@ -615,7 +670,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
       return;
     }
 
-    const providerKey = activeType === "VPOP" || activeType === "RAP" ? "itunes-vn" : "deezer";
+    const providerKey = activeType === "VPOP" ? "itunes-vn" : "deezer";
     setIsSearching(true);
     searchTimerRef.current = setTimeout(async () => {
       try {
@@ -761,6 +816,25 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setNotifTypeFilter("all");
+                setIsNotifOpen(true);
+              }}
+              aria-label="New releases in the last 14 days"
+              title="Phát hành mới trong 14 ngày gần nhất"
+              className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-background/50 px-2.5 text-xs font-semibold text-white transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-300"
+            >
+              <Bell className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New</span>
+              {recentReleases.length > 0 && (
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-black leading-none text-zinc-950">
+                  {recentReleases.length}
+                </span>
+              )}
+            </button>
+
             <Link
               href="/music/playlists"
               className="inline-flex h-8 items-center gap-2 rounded-md border border-border/80 bg-background/50 px-3 text-xs font-semibold text-white transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary"
@@ -1082,7 +1156,22 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                     </button>
                   </th>
                   <th className="px-4 py-4 text-center">Track Playlist</th>
-                  <th className="px-4 py-4 text-center">Latest Release</th>
+                  <th className="px-4 py-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => handleSort("latest_release")}
+                      className={`inline-flex items-center justify-center gap-1.5 uppercase tracking-wider transition-colors hover:text-white ${
+                        sortField === "latest_release" ? "text-white" : ""
+                      }`}
+                    >
+                      <span>Latest Release</span>
+                      {sortField === "latest_release" ? (
+                        sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5 text-primary" /> : <ArrowDown className="h-3.5 w-3.5 text-primary" />
+                      ) : (
+                        <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+                      )}
+                    </button>
+                  </th>
                   <th className="px-4 py-4 text-center">Actions</th>
                 </tr>
               </thead>
@@ -1204,9 +1293,18 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                             )}
                             {artist.latest_release_year && (
                               <span className="text-[11px] font-mono text-muted-foreground">
-                                {artist.latest_release_year}
+                                {artist.latest_release_date || artist.latest_release_year}
                               </span>
                             )}
+                            {(() => {
+                              const age = getReleaseAgeDays(artist.latest_release_date);
+                              if (age === null || age < -1 || age > RECENT_DAYS_WINDOW) return null;
+                              return (
+                                <span className="inline-flex items-center rounded-full border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-0 text-[9px] font-black uppercase tracking-wider text-emerald-300">
+                                  NEW
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
                       ) : (
@@ -1270,7 +1368,7 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                 Add Artist
               </DialogTitle>
               <DialogDescription>
-                {newArtistType === "VPOP" || newArtistType === "RAP"
+                {newArtistType === "VPOP"
                   ? "Search Apple Music VN and add an artist to your private music tracker."
                   : "Search Deezer and add an artist to your private music tracker."}
               </DialogDescription>
@@ -1278,14 +1376,14 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
 
             <div className="space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Artist Type</div>
-              <div className="grid grid-cols-5 gap-1 rounded-xl border border-border/70 bg-background/50 p-1">
+              <div className="grid grid-cols-4 gap-1 rounded-xl border border-border/70 bg-background/50 p-1">
                 {MUSIC_TYPES.map((type) => (
                   <button
                     key={type}
                     type="button"
                     onClick={() => {
-                      const prevItunes = newArtistType === "VPOP" || newArtistType === "RAP";
-                      const nextItunes = type === "VPOP" || type === "RAP";
+                      const prevItunes = newArtistType === "VPOP";
+                      const nextItunes = type === "VPOP";
                       setNewArtistType(type);
                       if (prevItunes !== nextItunes && catalogQuery.trim().length >= 2) {
                         handleCatalogSearch(catalogQuery, type);
@@ -1302,8 +1400,8 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
                 ))}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                {newArtistType === "VPOP" || newArtistType === "RAP"
-                  ? "VPOP & RAP search directly via Apple Music VN (official portraits & Vietnamese diacritics)."
+                {newArtistType === "VPOP"
+                  ? "VPOP searches directly via Apple Music VN (official portraits & Vietnamese diacritics). Add the RAP badge if needed."
                   : "KPOP, USUK & JPOP search via Deezer with automatic Apple Music fallback."}
               </p>
             </div>
@@ -1733,6 +1831,117 @@ export function MusicClient({ initialArtists, initialLoadError }: MusicClientPro
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+      )}
+
+      {/* ═══════ New Releases (Last 14 Days) Notification Modal ═══════ */}
+      {mounted && (
+        <Dialog open={isNotifOpen} onOpenChange={setIsNotifOpen}>
+          <DialogContent className="border-border/70 bg-card/95 backdrop-blur-2xl sm:max-w-lg max-h-[80vh] flex flex-col">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-lg font-bold text-white">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
+                  <Bell className="h-4 w-4" />
+                </span>
+                <span>New Releases · Last {RECENT_DAYS_WINDOW} Days</span>
+                <span className="ml-auto rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-xs font-bold text-emerald-300">
+                  {filteredRecentReleases.length}
+                </span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Recent comebacks and singles from your followed artists in the past {RECENT_DAYS_WINDOW} days.
+              </DialogDescription>
+            </DialogHeader>
+
+            {recentReleases.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                {(["all", ...MUSIC_TYPES] as const).map((tab) => {
+                  const count = tab === "all"
+                    ? recentReleases.length
+                    : recentReleases.filter((entry) => entry.artist.country === tab).length;
+                  if (tab !== "all" && count === 0) return null;
+                  const active = notifTypeFilter === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setNotifTypeFilter(tab)}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                          : "border-border/60 bg-background/40 text-muted-foreground hover:text-white"
+                      }`}
+                    >
+                      <span>{tab === "all" ? "All" : tab}</span>
+                      <span className="font-mono text-[11px] opacity-80">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto -mx-1 px-1 space-y-2 min-h-0">
+              {filteredRecentReleases.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-10 text-center">
+                  <Bell className="h-8 w-8 text-muted-foreground/40 mb-2" />
+                  <p className="text-sm font-medium text-muted-foreground">
+                    No new releases in the last {RECENT_DAYS_WINDOW} days.
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground/70">
+                    Click &ldquo;Sync All&rdquo; to check for the latest drops.
+                  </p>
+                </div>
+              ) : (
+                filteredRecentReleases.map(({ artist, ageDays }) => {
+                  const ageLabel = ageDays <= 0 ? "Today" : ageDays === 1 ? "Yesterday" : `${ageDays}d ago`;
+                  return (
+                    <Link
+                      key={artist.id}
+                      href={`/music/${artist.id}`}
+                      onClick={() => setIsNotifOpen(false)}
+                      className="flex items-center gap-3 rounded-xl border border-border/50 bg-background/40 p-3 transition-all hover:border-emerald-500/50 hover:bg-emerald-500/5"
+                    >
+                      <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-muted/50 font-bold text-white">
+                        <span>{artist.artist_name.charAt(0)}</span>
+                        {artist.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={artist.image_url}
+                            alt={artist.artist_name}
+                            className="absolute inset-0 h-full w-full object-cover"
+                            onError={(event) => { event.currentTarget.style.display = "none"; }}
+                          />
+                        ) : null}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-bold text-white">{artist.artist_name}</span>
+                          <span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 text-[10px] font-bold uppercase text-muted-foreground">
+                            {artist.country}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-xs font-semibold text-emerald-300">
+                          {artist.latest_release_title}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                          {artist.latest_release_type && (
+                            <span className="uppercase font-semibold">{artist.latest_release_type}</span>
+                          )}
+                          <span>·</span>
+                          <span className="font-mono">{artist.latest_release_date}</span>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                          {ageLabel}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

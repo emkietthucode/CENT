@@ -11,6 +11,7 @@ export const PRESET_ARTIST_BADGES = [
   "GEN5",
   "Solo",
   "Group",
+  "RAP",
 ] as const;
 
 const ACTIVITY_STATUS_SET = new Set(["active", "hiatus", "inactive", "retired", "disband", "disbanded"]);
@@ -41,6 +42,9 @@ export function sortArtistBadges(badges: string[] | null | undefined): string[] 
  * Keys are normalized lowercase alphanumeric strings.
  */
 const GROUP_BADGE_THEMES: Record<string, string> = {
+  // Genre / Rap badge
+  rap:
+    "border-orange-500/75 bg-gradient-to-r from-orange-600/40 via-red-600/35 to-zinc-950 text-orange-200 shadow-[0_0_10px_rgba(249,115,22,0.3)] tracking-wide",
   // Iconic Black & Pink glow
   blackpink:
     "border-pink-400/75 bg-gradient-to-r from-zinc-950 via-pink-950/85 to-pink-500/40 text-pink-200 shadow-[0_0_12px_rgba(244,114,182,0.35)] tracking-wide",
