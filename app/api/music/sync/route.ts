@@ -33,7 +33,7 @@ import {
   fetchItunesDiscographyByArtistId,
   fetchItunesDiscographyByArtistName,
 } from "@/lib/itunes-server";
-import { isAltVersionTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
+import { isAltVersionTitle, isExcludedReleaseTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
 import {
   sendNewMusicReleasesNotification,
   type TelegramMusicReleaseAlert,
@@ -228,7 +228,8 @@ async function syncArtistViaDeezer(
   const deezer = await resolveDeezerArtistForSync(artist);
   if (!deezer) return null;
 
-  const rawDiscography = await fetchDeezerDiscography(deezer.deezerId);
+  const rawDiscography = (await fetchDeezerDiscography(deezer.deezerId))
+    .filter((rel) => !isExcludedReleaseTitle(rel.title, artist.excluded_releases));
   const discography = await filterSuspiciousDeezerSingles(artist, deezer.deezerId, rawDiscography, { latestOnly });
   let latest = discography[0];
   if (!latest) return null;
@@ -242,7 +243,8 @@ async function syncArtistViaDeezer(
   let releaseToSave: DeezerRelease = latest;
   if (isStaleOnDeezer) {
     const itunesCountry = artist.country === "VPOP" ? "VN" : "US";
-    const itunesReleases = await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []);
+    const itunesReleases = (await fetchItunesDiscographyByArtistName(artist.artist_name, itunesCountry).catch(() => []))
+      .filter((rel) => !isExcludedReleaseTitle(rel.title, artist.excluded_releases));
     const itunesLatest = itunesReleases[0];
     if (itunesLatest && normalizedDate(itunesLatest.release_date) > normalizedDate(latest.release_date)) {
       latest = {
@@ -315,12 +317,13 @@ async function syncArtistViaMusicBrainz(
     throw new Error(`No verified catalog match for ${targetArtist.artist_name}`);
   }
 
-  const [discography, artistMetadata] = await Promise.all([
+  const [rawDiscography, artistMetadata] = await Promise.all([
     fetchMusicBrainzDiscography(targetArtist.musicbrainz_artist_id),
     latestOnly || (isSpotifyImageUrl(targetArtist.image_url) && targetArtist.spotify_url)
       ? Promise.resolve(null)
       : getMusicBrainzArtist(targetArtist.musicbrainz_artist_id),
   ]);
+  const discography = rawDiscography.filter((rel) => !isExcludedReleaseTitle(rel.title, targetArtist.excluded_releases));
   const latest = discography[0];
   if (!latest) throw new Error(`MusicBrainz returned no releases for ${targetArtist.artist_name}`);
 
@@ -376,9 +379,10 @@ async function syncArtistViaItunes(
 ): Promise<{ releasesCount: number; newReleaseAlert: TelegramMusicReleaseAlert | null } | null> {
   const country = artist.country === "VPOP" ? "VN" : "US";
   const directItunesId = extractItunesArtistId(artist.spotify_artist_id);
-  const itunesReleases = directItunesId
+  const rawItunesReleases = directItunesId
     ? await fetchItunesDiscographyByArtistId(directItunesId, country)
     : await fetchItunesDiscographyByArtistName(artist.artist_name, country);
+  const itunesReleases = rawItunesReleases.filter((rel) => !isExcludedReleaseTitle(rel.title, artist.excluded_releases));
   const latest = itunesReleases[0];
   if (!latest) return null;
 
@@ -496,9 +500,11 @@ async function syncArtistFullMerged(
     : deezerData.releases;
 
   const preferItunesFirst = artist.country === "VPOP";
-  const merged = preferItunesFirst
-    ? mergeDiscographies(itunesReleases, filteredDeezerReleases)
-    : mergeDiscographies(filteredDeezerReleases, itunesReleases);
+  const merged = (
+    preferItunesFirst
+      ? mergeDiscographies(itunesReleases, filteredDeezerReleases)
+      : mergeDiscographies(filteredDeezerReleases, itunesReleases)
+  ).filter((rel) => !isExcludedReleaseTitle(rel.title, artist.excluded_releases));
   const latest = merged[0];
   if (!latest) return null;
 

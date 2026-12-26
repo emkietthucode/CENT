@@ -59,6 +59,12 @@ export function Header({ searchQuery, onSearchChange, onLogClick }: HeaderProps)
             >
               Diary
             </Link>
+            <Link
+              href="/recap"
+              className="text-sm font-semibold uppercase tracking-[0.22em] text-primary hover:brightness-110 transition-colors"
+            >
+              Recap
+            </Link>
           </nav>
         </div>
 

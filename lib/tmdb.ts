@@ -111,6 +111,20 @@ export function getSeasonReleaseYear(
   return fallbackYear;
 }
 
+/** Poster path of one season, falling back to the series or custom poster. */
+export function getSeasonPosterPath(
+  seasonsList: Pick<TMDBSeason, "season_number" | "poster_path">[] | undefined,
+  seasonNumber: number | null | undefined,
+  fallbackPoster: string | null
+): string | null {
+  if (!seasonsList || seasonNumber == null) return fallbackPoster;
+  const season = seasonsList.find((s) => s.season_number === seasonNumber);
+  if (season?.poster_path && season.poster_path.trim()) {
+    return season.poster_path;
+  }
+  return fallbackPoster;
+}
+
 /** Fields used by the genre/format filters below. */
 type GenreInfo = { genre_ids?: number[]; genres?: TMDBGenre[] };
 type OmdbFilterInfo = Pick<OmdbResponse, "Genre" | "Type" | "Runtime">;

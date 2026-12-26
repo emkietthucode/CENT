@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { X, ChevronLeft, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { searchMovies, getDirector, getYear, getSeasonReleaseYear } from "@/lib/tmdb";
+import { searchMovies, getDirector, getYear, getSeasonReleaseYear, getSeasonPosterPath } from "@/lib/tmdb";
 import { addDiaryEntry, updateDiaryEntry, deleteDiaryEntry, refreshLoggedStatusMap, STATIC_USER_ID, supabase } from "@/lib/supabase";
 import type { TMDBMovie, DiaryEntry } from "@/types";
 import { useIsClient } from "@/hooks/use-is-client";
@@ -272,13 +272,18 @@ export function LogModal({ open, onOpenChange, onSaved, editEntry, initialMedia 
       ? getSeasonReleaseYear(selectedMovie.seasons, selectedSeason, getYear(selectedMovie.release_date))
       : getYear(selectedMovie.release_date);
 
+    const fallbackPoster = customPosterPath || selectedMovie.poster_path;
+    const finalPosterPath = (isTV && numSeasons > 1 && selectedSeason !== null)
+      ? getSeasonPosterPath(selectedMovie.seasons, selectedSeason, fallbackPoster)
+      : fallbackPoster;
+
     const entryData = {
       user_id: STATIC_USER_ID,
       tmdb_id: selectedMovie.id,
       media_type: mediaType,
       title: finalTitle,
       year: finalYear,
-      poster_path: customPosterPath || selectedMovie.poster_path,
+      poster_path: finalPosterPath,
       director: getDirector(selectedMovie),
       watched_on: watchedOn,
       watched_before: false,

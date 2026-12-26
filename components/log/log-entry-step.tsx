@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { Film, Heart, Tv } from "lucide-react";
 import { DatePicker } from "@/components/date-picker";
-import { getDirector, getPosterUrl, getYear } from "@/lib/tmdb";
+import { getDirector, getPosterUrl, getSeasonPosterPath, getSeasonReleaseYear, getYear } from "@/lib/tmdb";
 import type { DiaryEntry } from "@/types";
 import type { TMDBMovieDetailWithSeasons } from "./load-media";
 import { StarRating } from "./star-rating";
@@ -43,6 +43,20 @@ export function LogEntryStep({
   const numSeasons = selectedMovie?.number_of_seasons ?? 0;
   const director = selectedMovie ? getDirector(selectedMovie) : "";
   const year = selectedMovie ? getYear(selectedMovie.release_date) : null;
+  const activeSeasonNumber = isTV && numSeasons > 1 ? selectedSeason : null;
+  const previewPosterPath = selectedMovie
+    ? getSeasonPosterPath(selectedMovie.seasons, activeSeasonNumber, selectedMovie.poster_path)
+    : null;
+  const displayYear = selectedMovie
+    ? getSeasonReleaseYear(selectedMovie.seasons, activeSeasonNumber, year)
+    : null;
+  const seasonNumbers = (() => {
+    const regular = (selectedMovie?.seasons ?? [])
+      .filter((s) => s.season_number > 0)
+      .map((s) => s.season_number)
+      .sort((a, b) => a - b);
+    return regular.length > 0 ? regular : Array.from({ length: numSeasons }, (_, i) => i + 1);
+  })();
 
   return (
     <div className="flex gap-6">
@@ -50,7 +64,7 @@ export function LogEntryStep({
       <div className="relative h-[300px] w-[200px] flex-shrink-0 overflow-hidden rounded-2xl border border-border/20 shadow-2xl">
         {selectedMovie && (
           <Image
-            src={getPosterUrl(selectedMovie.poster_path, "w342")}
+            src={getPosterUrl(previewPosterPath, "w342")}
             alt={selectedMovie.title}
             fill
             sizes="200px"
@@ -67,7 +81,7 @@ export function LogEntryStep({
             <h2 className="text-2xl font-black leading-tight tracking-tight text-white">
               {selectedMovie?.title}
             </h2>
-            {year && <span className="text-lg font-bold text-muted-foreground">{year}</span>}
+            {displayYear && <span className="text-lg font-bold text-muted-foreground">{displayYear}</span>}
           </div>
           <div className="flex items-center gap-2 mt-1.5">
             {isTV ? (
@@ -114,11 +128,11 @@ export function LogEntryStep({
             <div className="flex items-center gap-2.5 rounded-md border border-border/30 bg-card/60 px-3.5 py-1.5">
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Season</span>
               <select
-                value={selectedSeason ?? 1}
+                value={selectedSeason ?? seasonNumbers[0] ?? 1}
                 onChange={(e) => onSeasonChange(Number(e.target.value))}
                 className="cursor-pointer rounded border border-border/30 bg-card px-2.5 py-1 text-xs font-bold text-white transition-colors focus:border-primary focus:outline-none"
               >
-                {Array.from({ length: numSeasons }, (_, i) => i + 1).map((s) => {
+                {seasonNumbers.map((s) => {
                   const customName = customSeasonNames[String(s)];
                   const TMDBName = selectedMovie.seasons?.find((x) => x.season_number === s)?.name;
                   const label = customName || TMDBName || `Season ${s}`;

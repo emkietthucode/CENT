@@ -57,15 +57,22 @@ export async function POST(
       return NextResponse.json({ error: "Failed to save customization to database" }, { status: 500 });
     }
 
-    // Synchronize poster_path to existing diary_entries and watchlist if changed
+    // Synchronize poster_path to existing diary_entries and watchlist if changed.
+    // For multi-season TV entries (season_number IS NOT NULL), keep their per-season posters intact.
     if (custom_poster_path !== undefined) {
+      let diarySyncQuery = supabase
+        .from("diary_entries")
+        .update({ poster_path: custom_poster_path })
+        .eq("user_id", STATIC_USER_ID)
+        .eq("tmdb_id", tmdbIdNum)
+        .eq("media_type", type);
+
+      if (type === "tv") {
+        diarySyncQuery = diarySyncQuery.is("season_number", null);
+      }
+
       await Promise.all([
-        supabase
-          .from("diary_entries")
-          .update({ poster_path: custom_poster_path })
-          .eq("user_id", STATIC_USER_ID)
-          .eq("tmdb_id", tmdbIdNum)
-          .eq("media_type", type),
+        diarySyncQuery,
         supabase
           .from("watchlist")
           .update({ poster_path: custom_poster_path })

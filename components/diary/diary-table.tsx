@@ -76,6 +76,7 @@ export function DiaryTable({
                       href={href}
                       tmdbId={entry.tmdb_id}
                       mediaType={entry.media_type}
+                      seasonNumber={entry.season_number}
                       entryId={entry.id}
                     />
                     

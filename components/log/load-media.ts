@@ -23,10 +23,16 @@ export async function loadMediaWithCustomization(id: number, type: "movie" | "tv
     }
   }
 
+  const regularSeasonsCount =
+    type === "tv"
+      ? seasons.filter((s) => s.season_number > 0).length || detail.number_of_seasons || 0
+      : detail.number_of_seasons;
+
   const movie: TMDBMovieDetailWithSeasons = {
     ...detail,
     media_type: type,
     seasons,
+    number_of_seasons: regularSeasonsCount,
     poster_path: customization?.custom_poster_path || detail.poster_path,
   };
   return {

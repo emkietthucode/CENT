@@ -6,7 +6,7 @@ import type { ArtistRelease, MusicArtist, MusicArtistType, MusicPlaylistTrack, N
 import { cleanSpotifyArtistId } from "@/lib/spotify-server";
 import type { MusicBrainzRelease } from "@/lib/musicbrainz-server";
 import type { DeezerRelease } from "@/lib/deezer-server";
-import { isAltVersionTitle, isNonOriginalReleaseTitle, stripAltVersionSuffix } from "@/lib/music-filter";
+import { isAltVersionTitle, isExcludedReleaseTitle, isNonOriginalReleaseTitle, normalizeExcludedReleaseKey, stripAltVersionSuffix } from "@/lib/music-filter";
 
 let musicSupabaseClient: SupabaseClient | null = null;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,6 +25,7 @@ export type MusicSyncArtist = Pick<
   | "country"
   | "is_starred"
   | "badges"
+  | "excluded_releases"
   | "follower_count"
   | "popularity"
   | "image_url"
@@ -121,7 +122,7 @@ export async function getFollowedArtists(): Promise<MusicArtist[]> {
  * complete release catalogue to be read once before every daily run.
  */
 const SYNC_ARTIST_COLUMNS =
-  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, is_starred, badges, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
+  "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, is_starred, badges, excluded_releases, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
 const SYNC_ARTIST_COLUMNS_LEGACY =
   "id, spotify_artist_id, musicbrainz_artist_id, artist_name, country, follower_count, popularity, image_url, spotify_url, tracked_release_id, status, latest_release_title, latest_release_type, latest_release_year, latest_release_date";
 
@@ -132,8 +133,12 @@ export async function getFollowedArtistsForSync(): Promise<MusicSyncArtist[]> {
     .eq("user_id", STATIC_USER_ID)
     .order("artist_name", { ascending: true });
 
-  // Graceful fallback if optional migrations (is_starred / badges) haven't been applied yet.
-  if (error?.message?.includes("is_starred") || error?.message?.includes("badges")) {
+  // Graceful fallback if optional migrations (is_starred / badges / excluded_releases) haven't been applied yet.
+  if (
+    error?.message?.includes("is_starred")
+    || error?.message?.includes("badges")
+    || error?.message?.includes("excluded_releases")
+  ) {
     const fallback = await getMusicSupabaseClient()
       .from("follow_artists")
       .select(SYNC_ARTIST_COLUMNS_LEGACY)
@@ -153,6 +158,7 @@ export async function getFollowedArtistsForSync(): Promise<MusicSyncArtist[]> {
     country: normalizeMusicArtistType(artist.country),
     is_starred: Boolean(artist.is_starred),
     badges: Array.isArray(artist.badges) ? (artist.badges as string[]) : [],
+    excluded_releases: Array.isArray(artist.excluded_releases) ? (artist.excluded_releases as string[]) : [],
   })) as MusicSyncArtist[];
 }
 
@@ -161,7 +167,11 @@ export async function getFollowedArtistForSyncById(id: string): Promise<MusicSyn
     .select(SYNC_ARTIST_COLUMNS)
     .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
 
-  if (error?.message?.includes("is_starred") || error?.message?.includes("badges")) {
+  if (
+    error?.message?.includes("is_starred")
+    || error?.message?.includes("badges")
+    || error?.message?.includes("excluded_releases")
+  ) {
     const fallback = await getMusicSupabaseClient().from("follow_artists")
       .select(SYNC_ARTIST_COLUMNS_LEGACY)
       .eq("user_id", STATIC_USER_ID).eq("id", id).maybeSingle();
@@ -177,6 +187,7 @@ export async function getFollowedArtistForSyncById(id: string): Promise<MusicSyn
     country: normalizeMusicArtistType(row.country),
     is_starred: Boolean(row.is_starred),
     badges: Array.isArray(row.badges) ? (row.badges as string[]) : [],
+    excluded_releases: Array.isArray(row.excluded_releases) ? (row.excluded_releases as string[]) : [],
   } as MusicSyncArtist;
 }
 
@@ -253,10 +264,15 @@ export async function getFollowedArtistById(id: string): Promise<MusicArtist | n
   }
 
   if (data) {
-    data.releases = filterOriginalReleases(sortArtistReleases(data.releases), data.tracked_release_id);
+    const excluded: string[] = Array.isArray(data.excluded_releases) ? data.excluded_releases : [];
+    const original = filterOriginalReleases(sortArtistReleases(data.releases), data.tracked_release_id);
+    data.releases = excluded.length > 0
+      ? original.filter((rel) => rel.id === data.tracked_release_id || !isExcludedReleaseTitle(rel.title, excluded))
+      : original;
     data.country = normalizeMusicArtistType(data.country);
     data.is_starred = Boolean(data.is_starred);
     data.badges = Array.isArray(data.badges) ? data.badges : [];
+    data.excluded_releases = excluded;
     data.agency = typeof data.agency === "string" && data.agency.trim() ? data.agency.trim() : null;
     data.status = statusFromTrackedRelease(data.tracked_release_id, data.releases);
   }
@@ -769,4 +785,130 @@ export async function removePlaylistTrack(id: string): Promise<boolean> {
     return false;
   }
   return true;
+}
+
+/**
+ * Permanently hide a mis-attributed/homonym release for an artist:
+ * 1. Appends its title to `follow_artists.excluded_releases` so Sync & Cron skip it.
+ * 2. Deletes it from `artist_releases`.
+ * 3. Recomputes `latest_release_*` and `status` from remaining releases.
+ */
+export async function hideArtistRelease(
+  artistId: string,
+  releaseId: string
+): Promise<{ success: boolean; hiddenTitle?: string; error?: string; status?: number }> {
+  const supabase = getMusicSupabaseClient();
+
+  const { data: artist, error: artistErr } = await supabase
+    .from("follow_artists")
+    .select("id, tracked_release_id, excluded_releases")
+    .eq("id", artistId)
+    .eq("user_id", STATIC_USER_ID)
+    .maybeSingle();
+
+  if (artistErr) {
+    if (artistErr.message.includes("excluded_releases")) {
+      return {
+        success: false,
+        status: 503,
+        error: "Please run supabase-music-excluded-releases.sql in Supabase first.",
+      };
+    }
+    return { success: false, status: 500, error: "Unable to load artist" };
+  }
+  if (!artist) return { success: false, status: 404, error: "Artist not found" };
+
+  const { data: release, error: relErr } = await supabase
+    .from("artist_releases")
+    .select("id, title")
+    .eq("id", releaseId)
+    .eq("artist_id", artistId)
+    .maybeSingle();
+
+  if (relErr) return { success: false, status: 500, error: "Unable to load release" };
+  if (!release) return { success: false, status: 404, error: "Release not found" };
+
+  const currentExcluded: string[] = Array.isArray(artist.excluded_releases) ? artist.excluded_releases : [];
+  const nextKey = normalizeExcludedReleaseKey(release.title);
+  const alreadyPresent = currentExcluded.some((t) => normalizeExcludedReleaseKey(t) === nextKey);
+  const nextExcluded = alreadyPresent ? currentExcluded : [...currentExcluded, release.title.trim()];
+
+  const { error: delErr } = await supabase
+    .from("artist_releases")
+    .delete()
+    .eq("id", releaseId)
+    .eq("artist_id", artistId);
+  if (delErr) return { success: false, status: 500, error: "Unable to remove release" };
+
+  const { data: remaining } = await supabase
+    .from("artist_releases")
+    .select("id, title, type, year, release_date")
+    .eq("artist_id", artistId)
+    .order("release_date", { ascending: false, nullsFirst: false });
+
+  const sortedRemaining = sortArtistReleases((remaining ?? []) as ArtistRelease[]);
+  const latest = sortedRemaining[0] ?? null;
+  const clearedTracked = artist.tracked_release_id === releaseId;
+  const nextTrackedId = clearedTracked ? null : artist.tracked_release_id;
+  const nextStatus = statusFromTrackedRelease(nextTrackedId, sortedRemaining);
+
+  const artistUpdate: Record<string, unknown> = {
+    excluded_releases: nextExcluded,
+    status: nextStatus,
+    latest_release_title: latest?.title ?? null,
+    latest_release_type: latest?.type ?? null,
+    latest_release_year: latest?.year ?? null,
+    latest_release_date: latest?.release_date ?? null,
+    updated_at: new Date().toISOString(),
+  };
+  if (clearedTracked) {
+    artistUpdate.tracked_release_id = null;
+    artistUpdate.tracked_release_title = null;
+    artistUpdate.tracked_release_type = null;
+    artistUpdate.tracked_release_year = null;
+    artistUpdate.tracked_at = null;
+  }
+
+  const { error: updErr } = await supabase
+    .from("follow_artists")
+    .update(artistUpdate)
+    .eq("id", artistId)
+    .eq("user_id", STATIC_USER_ID);
+
+  if (updErr) return { success: false, status: 500, error: "Unable to save hidden release" };
+  return { success: true, hiddenTitle: release.title };
+}
+
+export async function unhideArtistRelease(
+  artistId: string,
+  title: string
+): Promise<{ success: boolean; error?: string; status?: number }> {
+  const supabase = getMusicSupabaseClient();
+  const { data: artist, error } = await supabase
+    .from("follow_artists")
+    .select("id, excluded_releases")
+    .eq("id", artistId)
+    .eq("user_id", STATIC_USER_ID)
+    .maybeSingle();
+
+  if (error) {
+    if (error.message.includes("excluded_releases")) {
+      return { success: false, status: 503, error: "Please run supabase-music-excluded-releases.sql first." };
+    }
+    return { success: false, status: 500, error: "Unable to load artist" };
+  }
+  if (!artist) return { success: false, status: 404, error: "Artist not found" };
+
+  const targetKey = normalizeExcludedReleaseKey(title);
+  const currentExcluded: string[] = Array.isArray(artist.excluded_releases) ? artist.excluded_releases : [];
+  const nextExcluded = currentExcluded.filter((item) => normalizeExcludedReleaseKey(item) !== targetKey);
+
+  const { error: updErr } = await supabase
+    .from("follow_artists")
+    .update({ excluded_releases: nextExcluded, updated_at: new Date().toISOString() })
+    .eq("id", artistId)
+    .eq("user_id", STATIC_USER_ID);
+
+  if (updErr) return { success: false, status: 500, error: "Unable to update hidden releases" };
+  return { success: true };
 }

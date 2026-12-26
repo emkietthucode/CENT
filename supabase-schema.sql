@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS follow_artists (
   is_starred                BOOLEAN NOT NULL DEFAULT FALSE,
   badges                    TEXT[] NOT NULL DEFAULT '{}',
   agency                    TEXT,
+  excluded_releases         TEXT[] NOT NULL DEFAULT '{}',
 
   -- Tracked progress (From album.csv: Single/Album/EP, Last Updated Name, Last Updated)
   tracked_release_id        UUID,

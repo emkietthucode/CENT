@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { fetchMovieDetails, getPosterUrl } from "@/lib/tmdb";
+import { fetchMovieDetails, getPosterUrl, getSeasonPosterPath } from "@/lib/tmdb";
 import { updateDiaryEntry } from "@/lib/supabase";
 
 const NO_POSTER = "/no-poster.svg";
@@ -15,6 +15,7 @@ export function DiaryPosterThumb({
   href,
   tmdbId,
   mediaType,
+  seasonNumber,
   entryId,
 }: {
   posterPath: string | null | undefined;
@@ -22,6 +23,7 @@ export function DiaryPosterThumb({
   href: string;
   tmdbId?: number;
   mediaType?: "movie" | "tv";
+  seasonNumber?: number | null;
   entryId?: string;
 }) {
   const [src, setSrc] = useState(() => getPosterUrl(posterPath, "w185"));
@@ -44,12 +46,17 @@ export function DiaryPosterThumb({
     let cancelled = false;
     (async () => {
       try {
-        const details = await fetchMovieDetails(tmdbId, mediaType === "tv" ? "tv" : "movie");
-        if (cancelled || !details?.poster_path) return;
-        setSrc(getPosterUrl(details.poster_path, "w185"));
+        const type = mediaType === "tv" ? "tv" : "movie";
+        const details = await fetchMovieDetails(tmdbId, type);
+        const resolvedPoster =
+          type === "tv" && seasonNumber != null
+            ? getSeasonPosterPath(details?.seasons, seasonNumber, details?.poster_path ?? null)
+            : (details?.poster_path ?? null);
+        if (cancelled || !resolvedPoster) return;
+        setSrc(getPosterUrl(resolvedPoster, "w185"));
         if (entryId) {
           // Best-effort fix so next load has the poster
-          updateDiaryEntry(entryId, { poster_path: details.poster_path }).catch(() => {});
+          updateDiaryEntry(entryId, { poster_path: resolvedPoster }).catch(() => {});
         }
       } catch {
         // ignore — keep placeholder
@@ -59,7 +66,7 @@ export function DiaryPosterThumb({
     return () => {
       cancelled = true;
     };
-  }, [posterPath, tmdbId, mediaType, entryId]);
+  }, [posterPath, tmdbId, mediaType, seasonNumber, entryId]);
 
   return (
     <Link

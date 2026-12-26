@@ -173,6 +173,7 @@ export interface MusicArtist {
   is_starred?: boolean;
   badges?: string[];
   agency?: string | null;
+  excluded_releases?: string[];
 
   // Tracked progress
   tracked_release_id: string | null;

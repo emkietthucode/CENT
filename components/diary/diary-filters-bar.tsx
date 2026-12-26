@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChangeEvent, ReactNode } from "react";
-import { ChevronDown, Download, Search, Upload, X } from "lucide-react";
+import { ChevronDown, Download, RefreshCw, Search, Upload, X } from "lucide-react";
 import { exportToCSV } from "./diary-csv";
 import type { DiaryFilters } from "./use-diary-filters";
 import type { DiaryEntry } from "@/types";
@@ -33,11 +33,18 @@ export function DiaryFiltersBar({
   entries,
   filters,
   onImportCSV,
+  onSyncSeasonPosters,
+  syncingSeasonPosters = false,
 }: {
   entries: DiaryEntry[];
   filters: DiaryFilters;
   onImportCSV: (e: ChangeEvent<HTMLInputElement>) => void;
+  onSyncSeasonPosters?: () => void;
+  syncingSeasonPosters?: boolean;
 }) {
+  const hasSeasonedTvEntries = entries.some(
+    (entry) => entry.media_type === "tv" && typeof entry.season_number === "number" && entry.season_number > 0
+  );
   const {
     searchText, setSearchText,
     ratingFilter, setRatingFilter,
@@ -92,6 +99,19 @@ export function DiaryFiltersBar({
         Import
         <input type="file" accept=".csv" onChange={onImportCSV} className="hidden" />
       </label>
+
+      {hasSeasonedTvEntries && onSyncSeasonPosters && (
+        <button
+          type="button"
+          onClick={onSyncSeasonPosters}
+          disabled={syncingSeasonPosters}
+          className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/40 bg-card/80 px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground transition-all hover:border-border/80 hover:text-white disabled:opacity-50 cursor-pointer"
+          title="Sync per-season posters from TMDB for logged TV series"
+        >
+          <RefreshCw className={`h-3 w-3 text-primary ${syncingSeasonPosters ? "animate-spin" : ""}`} />
+          {syncingSeasonPosters ? "Syncing..." : "Season Posters"}
+        </button>
+      )}
 
       {/* Type */}
       <FilterSelect value={typeFilter} onChange={setTypeFilter}>

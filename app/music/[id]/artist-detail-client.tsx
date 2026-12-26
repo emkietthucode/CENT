@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Clock,
   Disc,
+  EyeOff,
   ListMusic,
   Loader2,
   Pause,
@@ -17,6 +18,7 @@ import {
   Plus,
   PlusCircle,
   RefreshCw,
+  RotateCcw,
   Star,
   Tag,
   X,
@@ -66,6 +68,8 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
   const [isAgencyEditorOpen, setIsAgencyEditorOpen] = useState(false);
   const [customAgencyInput, setCustomAgencyInput] = useState("");
   const [trackingReleaseId, setTrackingReleaseId] = useState<string | null>(null);
+  const [hidingReleaseId, setHidingReleaseId] = useState<string | null>(null);
+  const [unhidingTitle, setUnhidingTitle] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
 
   // Tracklists keyed by release.id
@@ -82,6 +86,50 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
   const [isPlaying, setIsPlaying] = useState(false);
 
   const releases = artist.releases ?? [];
+
+  const handleHideRelease = async (release: ArtistRelease) => {
+    setHidingReleaseId(release.id);
+    try {
+      const res = await fetch(`/api/music/artist/${artist.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "hide_release", releaseId: release.id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to hide release.");
+        return;
+      }
+      setArtist(json.data);
+      toast.success(`Hidden "${release.title}" (excluded from future syncs).`);
+    } catch {
+      toast.error("Unable to hide release.");
+    } finally {
+      setHidingReleaseId(null);
+    }
+  };
+
+  const handleUnhideRelease = async (title: string) => {
+    setUnhidingTitle(title);
+    try {
+      const res = await fetch(`/api/music/artist/${artist.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "unhide_release", title }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        toast.error(json.error || "Unable to restore release.");
+        return;
+      }
+      setArtist(json.data);
+      toast.success(`Restored "${title}". Click Sync Discography to re-fetch it.`);
+    } catch {
+      toast.error("Unable to restore release.");
+    } finally {
+      setUnhidingTitle(null);
+    }
+  };
 
   const filteredReleases = releases.filter((rel) => {
     if (filterType === "all") return true;
@@ -872,6 +920,21 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
                         {isTracked && <CheckCircle2 className="h-3.5 w-3.5" />}
                         {isSavingTrack ? "Saving..." : isTracked ? "Tracked" : "Set as Tracked"}
                       </button>
+
+                      <button
+                        type="button"
+                        disabled={hidingReleaseId !== null}
+                        onClick={() => handleHideRelease(release)}
+                        title="Hide wrong/homonym release (excluded from future Sync & Cron)"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border/60 bg-background/40 px-3 text-xs font-semibold text-muted-foreground transition-colors hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                      >
+                        {hidingReleaseId === release.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        )}
+                        Hide
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -975,6 +1038,35 @@ export function ArtistDetailClient({ artist: initialArtist }: ArtistDetailClient
               </section>
             );
           })}
+        </div>
+      )}
+
+      {/* Hidden / Excluded Releases Restore Strip */}
+      {(artist.excluded_releases?.length ?? 0) > 0 && (
+        <div className="rounded-2xl border border-border/50 bg-card/30 px-5 py-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+            <EyeOff className="h-3.5 w-3.5" />
+            <span>Hidden releases ({artist.excluded_releases!.length}) — skipped on Sync &amp; Cron</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {artist.excluded_releases!.map((title) => (
+              <button
+                key={title}
+                type="button"
+                disabled={unhidingTitle === title}
+                onClick={() => handleUnhideRelease(title)}
+                title="Click to restore (then Sync Discography)"
+                className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-background/50 px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-white disabled:opacity-50"
+              >
+                {unhidingTitle === title ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-3 w-3" />
+                )}
+                <span>{title}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

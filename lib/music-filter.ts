@@ -33,3 +33,25 @@ export function stripAltVersionSuffix(title: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+export function normalizeExcludedReleaseKey(title: string): string {
+  return stripAltVersionSuffix(title)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+export function isExcludedReleaseTitle(
+  title: string,
+  excludedReleases: string[] | null | undefined
+): boolean {
+  if (!excludedReleases || excludedReleases.length === 0) return false;
+  const target = normalizeExcludedReleaseKey(title);
+  if (!target) return false;
+  return excludedReleases.some((item) => {
+    const key = normalizeExcludedReleaseKey(item);
+    return key.length > 0 && key === target;
+  });
+}

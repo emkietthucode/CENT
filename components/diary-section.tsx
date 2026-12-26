@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { addDiaryEntry, deleteDiaryEntry } from "@/lib/supabase";
 import type { DiaryEntry, NewDiaryEntry } from "@/types";
 import { importFromCSV } from "@/components/diary/diary-csv";
@@ -54,6 +55,41 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
   const [importResult, setImportResult] = useState<{ success: number; failed: number } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [syncingSeasonPosters, setSyncingSeasonPosters] = useState(false);
+
+  const handleSyncSeasonPosters = async () => {
+    if (syncingSeasonPosters) return;
+    setSyncingSeasonPosters(true);
+    try {
+      const res = await fetch("/api/diary/sync-season-posters", { method: "POST" });
+      if (!res.ok) throw new Error("Sync failed");
+      const data: {
+        updated?: number;
+        unchanged?: number;
+        skipped?: number;
+        failed?: number;
+      } = await res.json();
+
+      const updated = data.updated ?? 0;
+      const failed = data.failed ?? 0;
+
+      if (updated > 0) {
+        toast.success(
+          `Updated ${updated} season poster${updated === 1 ? "" : "s"}${failed > 0 ? ` (${failed} failed)` : ""}.`
+        );
+        onRefresh();
+      } else if (failed > 0) {
+        toast.error(`Could not sync ${failed} season poster${failed === 1 ? "" : "s"}.`);
+      } else {
+        toast.info("All TV season posters are already up to date.");
+      }
+    } catch (err) {
+      console.error("Failed to sync season posters:", err);
+      toast.error("Failed to sync TV season posters.");
+    } finally {
+      setSyncingSeasonPosters(false);
+    }
+  };
 
   const handleImportCSV = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -94,7 +130,13 @@ export function DiarySection({ entries, onDelete, onEdit, onRefresh }: DiarySect
 
   return (
     <div className="space-y-6">
-      <DiaryFiltersBar entries={entries} filters={filters} onImportCSV={handleImportCSV} />
+      <DiaryFiltersBar
+        entries={entries}
+        filters={filters}
+        onImportCSV={handleImportCSV}
+        onSyncSeasonPosters={handleSyncSeasonPosters}
+        syncingSeasonPosters={syncingSeasonPosters}
+      />
 
       <DiaryTable
         entries={filteredEntries.slice(0, visibleCount)}

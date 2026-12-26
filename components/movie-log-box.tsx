@@ -12,11 +12,11 @@ import {
   isInWatchlist 
 } from "@/lib/supabase";
 import type { NewDiaryEntry, TMDBSeason } from "@/types";
-import { getSeasonReleaseYear } from "@/lib/tmdb";
+import { getSeasonPosterPath, getSeasonReleaseYear } from "@/lib/tmdb";
 import { formatDate } from "@/lib/utils";
 import { STAR_PATH } from "@/components/star-path";
 
-type SeasonInfo = Pick<TMDBSeason, "season_number" | "name" | "air_date">;
+type SeasonInfo = Pick<TMDBSeason, "season_number" | "name" | "air_date" | "poster_path">;
 
 // ─── Half-star Rating ─────────────────────────────────────────────────────────
 interface LogBoxStarProps {
@@ -175,6 +175,10 @@ export function MovieLogBox({
         ? getSeasonReleaseYear(seasons, selectedSeason, year)
         : year;
 
+      const finalPosterPath = (mediaType === "tv" && numberOfSeasons > 1 && selectedSeason !== null)
+        ? getSeasonPosterPath(seasons, selectedSeason, posterPath)
+        : posterPath;
+
       if (existingId) {
         await supabase
           .from("diary_entries")
@@ -183,7 +187,8 @@ export function MovieLogBox({
             liked: newLiked, 
             watched_on: today,
             title: finalTitle,
-            year: finalYear
+            year: finalYear,
+            poster_path: finalPosterPath
           })
           .eq("id", existingId)
           .eq("user_id", STATIC_USER_ID);
@@ -194,7 +199,7 @@ export function MovieLogBox({
           media_type: mediaType,
           title: finalTitle,
           year: finalYear,
-          poster_path: posterPath,
+          poster_path: finalPosterPath,
           director,
           watched_on: today,
           watched_before: false,
@@ -320,16 +325,23 @@ export function MovieLogBox({
               onChange={(e) => setSelectedSeason(Number(e.target.value))}
               className="cursor-pointer rounded border border-border/40 bg-card px-2 py-0.5 text-xs text-muted-foreground transition-colors focus:border-primary focus:outline-none"
             >
-              {Array.from({ length: numberOfSeasons }, (_, i) => i + 1).map((s) => {
-                const customName = customSeasonNames[String(s)];
-                const TMDBName = seasons.find((x) => x.season_number === s)?.name;
-                const label = customName || TMDBName || `Season ${s}`;
-                return (
-                  <option key={s} value={s}>
-                    {label}
-                  </option>
-                );
-              })}
+              {(() => {
+                const regular = seasons
+                  .filter((s) => s.season_number > 0)
+                  .map((s) => s.season_number)
+                  .sort((a, b) => a - b);
+                const list = regular.length > 0 ? regular : Array.from({ length: numberOfSeasons }, (_, i) => i + 1);
+                return list.map((s) => {
+                  const customName = customSeasonNames[String(s)];
+                  const TMDBName = seasons.find((x) => x.season_number === s)?.name;
+                  const label = customName || TMDBName || `Season ${s}`;
+                  return (
+                    <option key={s} value={s}>
+                      {label}
+                    </option>
+                  );
+                });
+              })()}
             </select>
           </div>
         </>

@@ -99,6 +99,8 @@ export default async function TVDetailPage({ params }: PageProps) {
     }
   }
 
+  const regularSeasonCount = rawSeasons.filter((s) => s.season_number > 0).length;
+
   return (
     <MediaDetailView
       media={show}
@@ -122,7 +124,7 @@ export default async function TVDetailPage({ params }: PageProps) {
           year={year}
           posterPath={customPosterPath || show.poster_path}
           director={directorLabel}
-          numberOfSeasons={rawSeasons.length}
+          numberOfSeasons={regularSeasonCount > 0 ? regularSeasonCount : (show.number_of_seasons ?? 0)}
           seasons={rawSeasons}
           customSeasonNames={customSeasonNames}
         />
